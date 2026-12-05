@@ -1644,7 +1644,9 @@
       "reason": "Home Assistant compatibility: device_info reads and extends DeviceInfo without dict-style access, which HA 2026.12 logs as deprecated and 2027.12 removes (DeviceInfo is a dataclass since 2026.11). Our version keeps the fork's no-fallback link (via_device_id or nothing). Not taken: README minimum line, docs/ha-compatibility.md, hacs.json minimum, and the via_device fallback our fork removed in 1.7.2.",
       "implemented_in": [
         "15e9c2f90530d32e0859dd060837f737f1ae05a2",
-        "68768a2d358b5ea335a27cd65ff15c04a74e5669"
+        "68768a2d358b5ea335a27cd65ff15c04a74e5669",
+        "8e1137b158a83b10b157bd469b2c72d9bbcb83d9",
+        "c64f5a04392f4fc0dfa27f1230572dc4528b3fe0"
       ],
       "triaged": "2026-12-05",
       "source": "triage"
