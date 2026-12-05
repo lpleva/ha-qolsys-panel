@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
-from typing import cast
+from typing import Any, cast
 
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.typing import UNDEFINED
 
 from .const import DOMAIN
 from .vendor.qolsys_controller import qolsys_controller
@@ -19,6 +21,30 @@ from .vendor.qolsys_controller.enum_qolsys import ControllerState, QolsysNotific
 from .vendor.qolsys_controller.observable import Event
 from .vendor.qolsys_controller.partition import QolsysPartition
 from .vendor.qolsys_controller.zone import QolsysZone
+
+
+# Home Assistant 2026.11 turned DeviceInfo from a TypedDict into a dataclass, keeping
+# dict-style access ([], .get, **, dict()) through a compatibility layer that 2026.12
+# logs as deprecated and 2027.12 removes. The test harness still runs 2026.10, where
+# it is a TypedDict, so both shapes are handled here, and on a dataclass nothing goes
+# through the mapping layer. A dataclass field left at UNDEFINED is unset.
+# Upstream b8681e26e; drop the TypedDict branches once the oldest supported Core is
+# 2026.11.
+
+
+def _device_info_field(info: DeviceInfo, key: str) -> Any:
+    """Return one field of a device info, or None when it is not set."""
+    if dataclasses.is_dataclass(info):
+        value = getattr(info, key, None)
+        return None if value is UNDEFINED else value
+    return cast("dict[str, Any]", info).get(key)
+
+
+def _with_via_device_id(info: DeviceInfo, via_device_id: str) -> DeviceInfo:
+    """Return a copy of a device info linked to its parent by registry id."""
+    if dataclasses.is_dataclass(info):
+        return cast("DeviceInfo", dataclasses.replace(cast("Any", info), via_device_id=via_device_id))
+    return cast("DeviceInfo", {**cast("dict[str, Any]", info), "via_device_id": via_device_id})
 
 
 class QolsysPanelEntity(Entity):
@@ -48,21 +74,23 @@ class QolsysPanelEntity(Entity):
         is created in async_setup_entry before any platform loads, so the lookup
         succeeds. If it ever misses, the child is simply left unlinked.
         """
-        info = self._attr_device_info
+        # Typed as DeviceInfo | ChildDeviceInfo on Core 2026.11; this fork only sets DeviceInfo.
+        info = cast("DeviceInfo | None", self._attr_device_info)
         if info is None:
             return None
-        if (DOMAIN, self._panel_unique_id) in info.get("identifiers", set()):
+        identifiers = _device_info_field(info, "identifiers") or set()
+        if (DOMAIN, self._panel_unique_id) in identifiers:
             return info  # this IS the panel device
-        linked = DeviceInfo(**info)
         platform = getattr(self, "platform", None)
         entry = getattr(platform, "config_entry", None) if platform else None
-        if getattr(self, "hass", None) is not None and entry is not None:
-            parent = dr.async_get(self.hass).async_get_device_by_identifier(
-                (DOMAIN, self._panel_unique_id), entry.entry_id
-            )
-            if parent is not None:
-                linked["via_device_id"] = parent.id
-        return linked
+        if getattr(self, "hass", None) is None or entry is None:
+            return info
+        parent = dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, self._panel_unique_id), entry.entry_id
+        )
+        if parent is None:
+            return info
+        return _with_via_device_id(info, parent.id)
 
     @property
     def available(self) -> bool:

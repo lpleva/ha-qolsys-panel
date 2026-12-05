@@ -1,5 +1,26 @@
 ## Unreleased
 
+- **Ready for Home Assistant 2026.12's DeviceInfo deprecation.** Our version
+  of upstream b8681e26e (#197). Core 2026.11 turned `DeviceInfo` into a
+  dataclass and kept dict-style access (`[]`, `.get`, `**`, `dict()`)
+  through a compatibility layer that 2026.12 logs as deprecated and 2027.12
+  removes; `device_info` used all three to check for the panel and to add
+  the parent link. It now reads fields with `getattr` (a field left at
+  `UNDEFINED` counts as unset) and links a child with
+  `dataclasses.replace(info, via_device_id=...)`; on the TypedDict of Core
+  2026.10 and older it builds a new mapping as before. The stored device info
+  is never changed. Unchanged: the fork's no-fallback link (`via_device_id`
+  or nothing, never `via_device`), identifiers, unique ids, entity ids,
+  arming and disarming. Not taken: upstream's README minimum line,
+  `docs/ha-compatibility.md` and `hacs.json` minimum. **What this changes in
+  the house:** nothing visible; once Core 2026.12 is installed the log has no
+  DeviceInfo deprecation line from this integration. Tests: six in
+  `test_entity.py` against a stand-in of core's 2026.11 dataclass that fails
+  on any dict-style access (linked, parent missing, before hass is set, the
+  panel itself, `UNDEFINED` identifiers) and one that the TypedDict is not
+  mutated; the harness still runs Core 2026.10.4, so the real dataclass is not
+  exercised until it catches up.
+
 - **A sensor added at the panel now appears in Home Assistant within about a
   minute, without a restart.** Our version of the automatic-reload half of
   upstream 79e61727e (#195), approved by Lukas 2026-11-28. When the panel
