@@ -1634,6 +1634,28 @@
       "implemented_in": [],
       "triaged": "2026-11-28",
       "source": "triage"
+    },
+    {
+      "sha": "b8681e26e9ab1cbc69d7d8cc175b9970dec36f9c",
+      "date": "2026-11-29",
+      "subject": "fix: stop dict-style DeviceInfo access deprecated in HA 2026.12 (#197)",
+      "bucket": "implement",
+      "status": "pending",
+      "reason": "Home Assistant compatibility: device_info reads and extends DeviceInfo without dict-style access, which HA 2026.12 logs as deprecated and 2027.12 removes (DeviceInfo is a dataclass since 2026.11). Our version keeps the fork's no-fallback link (via_device_id or nothing). Not taken: README minimum line, docs/ha-compatibility.md, hacs.json minimum, and the via_device fallback our fork removed in 1.7.2.",
+      "implemented_in": [],
+      "triaged": "2026-12-05",
+      "source": "triage"
+    },
+    {
+      "sha": "f66481559f737e73b0b309483fa9cca2f0b2c2a0",
+      "date": "2026-11-29",
+      "subject": "1.15.1",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream version bump (1.15.1) and its CHANGELOG entry.",
+      "implemented_in": [],
+      "triaged": "2026-12-05",
+      "source": "triage"
     }
   ]
 }
