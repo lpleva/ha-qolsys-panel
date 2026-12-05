@@ -5,8 +5,10 @@
   dataclass and kept dict-style access (`[]`, `.get`, `**`, `dict()`)
   through a compatibility layer that 2026.12 logs as deprecated and 2027.12
   removes; `device_info` used all three to check for the panel and to add
-  the parent link. It now reads fields with `getattr` (a field left at
-  `UNDEFINED` counts as unset) and links a child with
+  the parent link. It now reads fields with `getattr` (a field still at
+  its declared default, core's not-set sentinel, counts as unset, found
+  through `dataclasses.fields()` so the module never imports the sentinel,
+  whose old name `UNDEFINED` is itself deprecated in 2026.12) and links a child with
   `dataclasses.replace(info, via_device_id=...)`; on the TypedDict of Core
   2026.10 and older it builds a new mapping as before. The stored device info
   is never changed. Unchanged: the fork's no-fallback link (`via_device_id`
@@ -17,8 +19,9 @@
   DeviceInfo deprecation line from this integration. Tests: six in
   `test_entity.py` against a stand-in of core's 2026.11 dataclass that fails
   on any dict-style access (linked, parent missing, before hass is set, the
-  panel itself, `UNDEFINED` identifiers) and one that the TypedDict is not
-  mutated; the harness still runs Core 2026.10.4, so the real dataclass is not
+  panel itself, unset identifiers, a sentinel the module has never seen), one
+  that the TypedDict is not mutated, and one that fails if `entity.py` imports
+  or reads `UNDEFINED`/`Undefined`; the harness still runs Core 2026.10.4, so the real dataclass is not
   exercised until it catches up.
 
 - **A sensor added at the panel now appears in Home Assistant within about a

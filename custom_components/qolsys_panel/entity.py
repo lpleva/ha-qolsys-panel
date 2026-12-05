@@ -11,7 +11,6 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
-from homeassistant.helpers.typing import UNDEFINED
 
 from .const import DOMAIN
 from .vendor.qolsys_controller import qolsys_controller
@@ -27,16 +26,25 @@ from .vendor.qolsys_controller.zone import QolsysZone
 # dict-style access ([], .get, **, dict()) through a compatibility layer that 2026.12
 # logs as deprecated and 2027.12 removes. The test harness still runs 2026.10, where
 # it is a TypedDict, so both shapes are handled here, and on a dataclass nothing goes
-# through the mapping layer. A dataclass field left at UNDEFINED is unset.
+# through the mapping layer. A dataclass field left at its default is unset.
 # Upstream b8681e26e; drop the TypedDict branches once the oldest supported Core is
 # 2026.11.
 
 
 def _device_info_field(info: DeviceInfo, key: str) -> Any:
-    """Return one field of a device info, or None when it is not set."""
+    """Return one field of a device info, or None when it is not set.
+
+    On the dataclass, a field still holding its declared default is unset. Core's
+    "not set" sentinel is that default, so comparing with it avoids importing the
+    sentinel, whose name changed in 2026.12 (UNDEFINED is a deprecated alias of
+    Undefined, removed in 2027.12).
+    """
     if dataclasses.is_dataclass(info):
-        value = getattr(info, key, None)
-        return None if value is UNDEFINED else value
+        for field in dataclasses.fields(info):
+            if field.name == key:
+                value = getattr(info, key)
+                return None if value is field.default else value
+        return None
     return cast("dict[str, Any]", info).get(key)
 
 
