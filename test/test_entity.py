@@ -1,11 +1,14 @@
 """Tests for the Qolsys Panel base entities."""
 
+import dataclasses
 import threading
-from typing import cast
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 from conftest import PANEL_MAC
 import pytest
+
+from homeassistant.helpers.typing import UNDEFINED
 
 from custom_components.qolsys_panel import entity as entity_module
 from custom_components.qolsys_panel.const import DOMAIN
@@ -306,3 +309,147 @@ def test_device_info_panel_entity_has_no_parent_link(
     assert "via_device" not in data
     assert "via_device_id" not in data
     registry.async_get_device_by_identifier.assert_not_called()
+
+
+# HA 2026.11 turned DeviceInfo into a dataclass and HA 2026.12 logs its dict-style
+# access as deprecated (removed in 2027.12). Upstream b8681e26e; the stand-in below
+# mirrors core's 2026.11 class: fields default to UNDEFINED, and every dict-style
+# accessor fails so a test catches one.
+
+
+@dataclasses.dataclass(eq=False, kw_only=True, slots=True)
+class _DataclassDeviceInfo:
+    """Stand-in for HA 2026.11+'s DeviceInfo, with dict-style access forbidden."""
+
+    __iter__ = None
+
+    identifiers: Any = UNDEFINED
+    name: Any = UNDEFINED
+    model: Any = UNDEFINED
+    manufacturer: Any = UNDEFINED
+    via_device_id: Any = UNDEFINED
+    via_device: Any = UNDEFINED
+
+    def _forbidden(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("dict-style access on a dataclass DeviceInfo")
+
+    __getitem__ = _forbidden
+    __setitem__ = _forbidden
+    __contains__ = _forbidden
+    keys = _forbidden
+    get = _forbidden
+    items = _forbidden
+
+
+def _linked_zone(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch, parent_id: str | None
+) -> QolsysZoneEntity:
+    registry = MagicMock()
+    registry.async_get_device_by_identifier.return_value = (
+        None if parent_id is None else MagicMock(id=parent_id)
+    )
+    monkeypatch.setattr(entity_module.dr, "async_get", lambda hass: registry)
+    entity = QolsysZoneEntity(controller, "1", UID)
+    entity.hass = MagicMock()
+    entity.platform = MagicMock()
+    entity.platform.config_entry.entry_id = "entry-1"
+    return entity
+
+
+def test_dataclass_device_info_child_gets_via_device_id_without_dict_access(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 1: a new DeviceInfo of the same type, linked by registry id."""
+    entity = _linked_zone(controller, monkeypatch, "dev-123")
+    original = _DataclassDeviceInfo(
+        identifiers={(DOMAIN, f"{UID}_zone1")}, name="Zone1", model="Zone"
+    )
+    entity._attr_device_info = cast("Any", original)
+
+    info = cast("Any", entity.device_info)
+
+    assert isinstance(info, _DataclassDeviceInfo)
+    assert info is not original
+    assert info.via_device_id == "dev-123"
+    assert info.via_device is UNDEFINED
+    assert info.identifiers == {(DOMAIN, f"{UID}_zone1")}
+    assert info.name == "Zone1"
+    assert info.model == "Zone"
+    # Rule 6: the stored device info is never changed.
+    assert original.via_device_id is UNDEFINED
+
+
+def test_dataclass_device_info_parent_missing_leaves_child_unlinked(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 3 on a dataclass DeviceInfo: no panel device, no via key of either kind."""
+    entity = _linked_zone(controller, monkeypatch, None)
+    entity._attr_device_info = cast(
+        "Any", _DataclassDeviceInfo(identifiers={(DOMAIN, f"{UID}_zone1")})
+    )
+
+    info = cast("Any", entity.device_info)
+
+    assert info.via_device_id is UNDEFINED
+    assert info.via_device is UNDEFINED
+
+
+def test_dataclass_device_info_before_hass_is_set_has_no_link(
+    controller: MagicMock,
+) -> None:
+    """Rule 3: no hass yet, no lookup and no link, without dict access."""
+    entity = QolsysPartitionEntity(controller, "1", UID)
+    entity._attr_device_info = cast(
+        "Any", _DataclassDeviceInfo(identifiers={(DOMAIN, f"{UID}_partition1")})
+    )
+
+    info = cast("Any", entity.device_info)
+
+    assert info.via_device_id is UNDEFINED
+
+
+def test_dataclass_device_info_panel_entity_is_not_looked_up(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 4 on a dataclass DeviceInfo: the panel itself is returned unlinked."""
+    registry = MagicMock()
+    monkeypatch.setattr(entity_module.dr, "async_get", lambda hass: registry)
+    entity = QolsysPanelEntity(controller, UID)
+    entity.hass = MagicMock()
+    entity.platform = MagicMock()
+    original = _DataclassDeviceInfo(identifiers={(DOMAIN, UID)})
+    entity._attr_device_info = cast("Any", original)
+
+    info = cast("Any", entity.device_info)
+
+    assert info is original
+    assert info.via_device_id is UNDEFINED
+    registry.async_get_device_by_identifier.assert_not_called()
+
+
+def test_dataclass_device_info_with_undefined_identifiers_does_not_raise(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 5: UNDEFINED identifiers count as unset, so it is a child, linked."""
+    entity = _linked_zone(controller, monkeypatch, "dev-9")
+    entity._attr_device_info = cast("Any", _DataclassDeviceInfo(name="Zone1"))
+
+    info = cast("Any", entity.device_info)
+
+    assert info.via_device_id == "dev-9"
+
+
+def test_typeddict_device_info_is_not_mutated(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rules 2 and 6 on the TypedDict DeviceInfo of HA 2026.10."""
+    entity = _linked_zone(controller, monkeypatch, "dev-123")
+    original = entity._attr_device_info
+    assert original is not None
+    before = dict(original)
+
+    info = entity.device_info
+
+    assert info is not None
+    assert dict(info)["via_device_id"] == "dev-123"
+    assert dict(original) == before
