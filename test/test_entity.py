@@ -8,8 +8,6 @@ from unittest.mock import MagicMock
 from conftest import PANEL_MAC
 import pytest
 
-from homeassistant.helpers.typing import UNDEFINED
-
 from custom_components.qolsys_panel import entity as entity_module
 from custom_components.qolsys_panel.const import DOMAIN
 from custom_components.qolsys_panel.entity import (
@@ -313,8 +311,16 @@ def test_device_info_panel_entity_has_no_parent_link(
 
 # HA 2026.11 turned DeviceInfo into a dataclass and HA 2026.12 logs its dict-style
 # access as deprecated (removed in 2027.12). Upstream b8681e26e; the stand-in below
-# mirrors core's 2026.11 class: fields default to UNDEFINED, and every dict-style
+# mirrors core's class: every field defaults to a sentinel (UNDEFINED in 2026.11,
+# Undefined in 2026.12; this local one stands for either), and every dict-style
 # accessor fails so a test catches one.
+
+
+class _Unset:
+    """Core's 'field not set' sentinel, whatever it is called in a given release."""
+
+
+UNDEFINED: Any = _Unset()
 
 
 @dataclasses.dataclass(eq=False, kw_only=True, slots=True)
@@ -453,3 +459,31 @@ def test_typeddict_device_info_is_not_mutated(
     assert info is not None
     assert dict(info)["via_device_id"] == "dev-123"
     assert dict(original) == before
+
+
+def test_entity_module_never_touches_the_typing_undefined_alias() -> None:
+    """homeassistant.helpers.typing.UNDEFINED is a deprecated alias in HA 2026.12
+    (now Undefined) and is removed in 2027.12; the module finds unset fields through
+    dataclasses.fields() instead, so it must not import or read either name."""
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(entity_module))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "homeassistant.helpers.typing":
+            raise AssertionError(f"imports from homeassistant.helpers.typing: {[a.name for a in node.names]}")
+        if isinstance(node, ast.Name) and node.id in ("UNDEFINED", "Undefined"):
+            raise AssertionError(f"reads {node.id} at line {node.lineno}")
+        if isinstance(node, ast.Attribute) and node.attr in ("UNDEFINED", "Undefined"):
+            raise AssertionError(f"reads .{node.attr} at line {node.lineno}")
+
+
+def test_a_field_left_at_its_default_reads_as_unset_whatever_the_sentinel(
+    controller: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 5 with a sentinel the module has never seen: still unset, still a child."""
+    entity = _linked_zone(controller, monkeypatch, "dev-5")
+    entity._attr_device_info = cast("Any", _DataclassDeviceInfo(name="Zone1"))
+    assert entity_module._device_info_field(cast("Any", entity._attr_device_info), "identifiers") is None
+    assert cast("Any", entity.device_info).via_device_id == "dev-5"
+
