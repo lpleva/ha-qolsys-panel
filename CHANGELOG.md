@@ -1,5 +1,55 @@
 ## Unreleased
 
+- **One named automation may disarm from armed Home without a code.** A new
+  option on the Configure page, *Automation that may disarm without a code*
+  (`option_disarm_automation`, an entity selector limited to automations, one,
+  optional), for Lukas's morning rule: a door unlocked by the inside thumb turn
+  between 5 and 10 AM turns the alarm off, because a push reminding whoever
+  is up to disarm was not enough. Approved by Lukas 2026-12-12 ("Yeah let's do that",
+  Option 1 of the spec in Leo's drafts). Empty by default and after an
+  upgrade, so installing this release changes nothing until it is set. With the
+  disarm code required (the default since audit C1), `async_alarm_disarm`
+  with no code now skips the code check only when all of these hold: the
+  entity's context is the call's own (set within the last 2 s) and is the
+  context of a run of the named automation, as announced by its
+  `automation_triggered` event; that event carried a trigger description (a
+  run from the Run button or the `automation.trigger` action has none, and
+  skips the automation's conditions, so it is refused); the run started no more
+  than 120 s ago (my call: the rule runs about 25 s plus the panel's answers);
+  the automation exists and reads on; and the partition's system status is
+  `ARM-STAY` with no alarm, or an entry delay (`Delay`) under `ARM-STAY`.
+  Everything else gets the existing `user_code_required` error: the
+  dashboard, the app, an API call, another automation, armed Away or Night,
+  an exit delay, a triggered or unknown state, an entry delay under Away. The
+  key is the run's context from its `automation_triggered` event rather than
+  the automation's current state context (the spec's first idea), because a
+  retry about 12 s into the run comes after Home Assistant has stopped
+  stamping that context on the automation's state, and the event also tells a
+  triggered run from a Run-button run. An accepted disarm logs one INFO line,
+  "Disarmed without a code for <automation>"; a run of the named automation
+  refused for another reason logs a WARNING with the reason. No code, hash or
+  user id is logged. A disarm that carries a code takes the existing path
+  unchanged; `code_format` and `code_arm_required` are unchanged, so the
+  dashboard and the app still show the keypad and need the code; arming is
+  unchanged. **What this changes in the house:** nothing until the option
+  names the morning rule; then that rule, and only a run its lock trigger
+  started, can turn the alarm off from armed Home. Tests (against the real
+  automation component and the real alarm entity, controller mocked): the
+  named run disarms Stay once; refused with the option empty; refused from a
+  user's context and from another automation's run; refused with the
+  automation turned off mid-run and accepted again once it is back on; refused
+  when the option names a missing automation; refused for Away, Night, a
+  triggered alarm under Stay and Away, both exit delays, an unknown status and
+  an unknown alarm state, each followed by an accepted run once Stay; accepted
+  in an entry delay from Stay, refused in one from Away; refused from
+  `automation.trigger` with and without conditions; the retry 12 s into the
+  run accepted, also after a second door's run was dropped mid-run; refused
+  past 120 s; a coded disarm unchanged (right code disarms, wrong refused);
+  `code_format` unchanged; arming unchanged; the one INFO line with no code;
+  the options form offers the selector, saves and clears it; an upgrade
+  leaves it empty; label and help text in English, en and fr-CA (English
+  text).
+
 - **Ready for Home Assistant 2026.12's DeviceInfo deprecation.** Our version
   of upstream b8681e26e (#197). Core 2026.11 turned `DeviceInfo` into a
   dataclass and kept dict-style access (`[]`, `.get`, `**`, `dict()`)

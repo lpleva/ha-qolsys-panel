@@ -107,6 +107,20 @@ With this method, **Home Assistant and the Qolsys Panel do not need to be on the
   the normal behavior of an alarm panel. The same **Configure** page has an
   *Enable or Disable User Code* option for arming; when it is on, arming validates
   the code exactly the way disarming does.
+- **Automation that may disarm without a code: empty by default.** The same
+  **Configure** page can name one automation that may disarm without a code (this
+  fork added it for a morning rule: a door unlocked from inside turns the alarm off).
+  A disarm with no code is accepted only when all of these hold: the call comes from
+  a run of that automation that its own trigger started, within 2 minutes of the
+  start (a run from the **Run** button or the `automation.trigger` action skips the
+  automation's conditions, so it is refused); the automation is on; and the alarm is
+  armed Home, or in an entry delay while it is still armed Home. Armed Away, armed
+  Night, an exit delay or a triggered alarm: refused. Every other disarm (the
+  dashboard, the app, a script, an API call, any other automation) still needs a
+  code, and the keypad still shows. Each accepted disarm logs one INFO line naming
+  the automation; a run of it that is refused logs a WARNING saying why. Anyone who
+  can edit that automation can change when it disarms, so treat editing it like
+  knowing the code.
 
 ### Where the codes live: `config/qolsys_panel/users.conf`
 
@@ -167,6 +181,8 @@ line of defence behind Home Assistant:
   account regardless of admin status, every automation and script, anything holding
   a long-lived access token, and any other custom integration in the same process.
 - Treat Home Assistant administrator access as equivalent to knowing the alarm code.
+- If the *Automation that may disarm without a code* option is set, that automation
+  disarms from armed Home without any code, so whoever can edit it can disarm.
 - Do not expose this Home Assistant instance to the internet without multi-factor
   authentication.
 
