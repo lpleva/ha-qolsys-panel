@@ -1,19 +1,32 @@
 """Tests for the Qolsys Panel alarm control panel."""
 
+import asyncio
+from collections.abc import Generator
+from datetime import timedelta
 import json
+import logging
 from pathlib import Path
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from conftest import PANEL_MAC
 import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.qolsys_panel.alarm_control_panel import (
     PartitionAlarmControlPanel,
     async_setup_entry,
 )
-from custom_components.qolsys_panel.const import DEFAULT_DISARM_CODE_REQUIRED, DOMAIN
+from custom_components.qolsys_panel.const import (
+    DEFAULT_DISARM_CODE_REQUIRED,
+    DOMAIN,
+    OPTION_DISARM_CODE,
+)
 from custom_components.qolsys_panel.vendor.qolsys_controller.enum_qolsys import (
+    ControllerState,
     PartitionAlarmState,
     PartitionArmingType,
     PartitionSystemStatus,
@@ -29,8 +42,10 @@ from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelState,
     CodeFormat,
 )
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.const import Platform
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.setup import async_setup_component
 
 UID = PANEL_MAC
 
@@ -595,3 +610,540 @@ async def test_arm_refused_by_a_real_smoke_heat_zone_reads_as_a_safety_zone(
     assert "Upstairs Smoke (open)" in english
     assert "Upstairs Smoke (open)" in french
     _assert_no_way_around([english, french])
+
+
+# --- Disarm without a code for one named automation (fork, 2026-12-12) --------
+#
+# Lukas's morning auto-disarm: one automation, named in the integration's
+# options, may disarm without a code, and only while the alarm is armed Stay or in
+# an entry delay that started from Stay. These tests run the real automation
+# component against the real alarm entity (the controller is a mock), because the
+# check keys on how Home Assistant runs an automation: the run's context, as
+# announced by its automation_triggered event.
+
+OPTION_DISARM_AUTOMATION = "option_disarm_automation"
+AUTOMATION = "automation.morning_auto_disarm"
+OTHER_AUTOMATION = "automation.another_rule"
+FRONT_LOCK = "lock.front_door_lock"
+KITCHEN_LOCK = "lock.kitchen_door_lock"
+
+
+def _rule(
+    alias: str,
+    lock: str | list[str],
+    *,
+    first_wait: int = 2,
+    retry_wait: int = 10,
+) -> dict:
+    """An automation shaped like the morning rule: wait, disarm, wait, disarm again."""
+    disarm = {
+        "action": "alarm_control_panel.alarm_disarm",
+        "target": {"entity_id": "{{ alarm }}"},
+        "continue_on_error": True,
+    }
+    return {
+        "id": alias,
+        "alias": alias,
+        "mode": "single",
+        "max_exceeded": "silent",
+        "triggers": [{"trigger": "state", "entity_id": lock, "to": "unlocked"}],
+        "actions": [
+            {"variables": {"alarm": "{{ states.alarm_control_panel | map(attribute='entity_id') | first }}"}},
+            {"delay": {"seconds": first_wait}},
+            disarm,
+            {"delay": {"seconds": retry_wait}},
+            disarm,
+        ],
+    }
+
+
+@pytest.fixture
+def panel_controller(mock_async_zeroconf: MagicMock) -> Generator[MagicMock]:
+    """A controller mock with one partition, armed Stay, behind the real entry setup."""
+    controller = MagicMock()
+    controller.run_forever = AsyncMock()
+    controller.wait_until_connected = AsyncMock()
+    controller.stop = AsyncMock()
+    controller.controller_state = ControllerState.CONNECTED
+    controller.panel.HARDWARE_VERSION = "IQ Panel 4"
+    controller.panel.users = [MagicMock()]
+    controller.panel.users_file_malformed_rows = 0
+    controller.panel.check_user = MagicMock(return_value=-1)
+    partition = MagicMock()
+    partition.id = "1"
+    partition.name = "home"
+    partition.system_status = PartitionSystemStatus.ARM_STAY
+    partition.alarm_state = PartitionAlarmState.NONE
+    partition.disarm = AsyncMock()
+    partition.arm = AsyncMock()
+    controller.state.partitions = [partition]
+    controller.state.partition.return_value = partition
+    with (
+        patch(
+            "custom_components.qolsys_panel.qolsys_controller",
+            return_value=controller,
+        ),
+        patch(
+            "custom_components.qolsys_panel.get_local_ip",
+            return_value="192.168.1.2",
+        ),
+        patch(
+            "custom_components.qolsys_panel.PLATFORMS",
+            [Platform.ALARM_CONTROL_PANEL],
+        ),
+    ):
+        yield controller
+
+
+async def _setup(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    *,
+    option: str | None = AUTOMATION,
+    rules: list[dict] | None = None,
+) -> str:
+    """Set up the alarm with the disarm code on, the option, and the automations."""
+    options = {OPTION_DISARM_CODE: True}
+    if option is not None:
+        options[OPTION_DISARM_AUTOMATION] = option
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options=options)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set(FRONT_LOCK, "locked")
+    hass.states.async_set(KITCHEN_LOCK, "locked")
+    if rules is None:
+        rules = [_rule("morning_auto_disarm", [FRONT_LOCK, KITCHEN_LOCK])]
+    assert await async_setup_component(hass, "automation", {"automation": rules})
+    await hass.async_block_till_done()
+    alarms = hass.states.async_entity_ids("alarm_control_panel")
+    assert len(alarms) == 1
+    return alarms[0]
+
+
+async def _settle() -> None:
+    """Let the event loop run what is ready.
+
+    Not hass.async_block_till_done(): it waits for the automation run itself,
+    which sits in a delay that only the frozen clock can end.
+    """
+    for _ in range(50):
+        await asyncio.sleep(0)
+
+
+async def _advance(hass: HomeAssistant, freezer, seconds: float) -> None:
+    """Move the clock forward one second at a time, running what falls due."""
+    for _ in range(int(seconds)):
+        freezer.tick(timedelta(seconds=1))
+        async_fire_time_changed(hass)
+        await _settle()
+
+
+async def _unlock(hass: HomeAssistant, lock: str = FRONT_LOCK) -> None:
+    hass.states.async_set(lock, "unlocked")
+    await _settle()
+
+
+async def _relock(hass: HomeAssistant, lock: str = FRONT_LOCK) -> None:
+    hass.states.async_set(lock, "locked")
+    await _settle()
+
+
+def _disarms(controller: MagicMock) -> AsyncMock:
+    return cast(AsyncMock, controller.state.partitions[0].disarm)
+
+
+async def test_disarm_without_code_from_named_automation_run(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """F2: a run of the named automation, started by its trigger, disarms Stay without a code."""
+    await _setup(hass, mock_config_entry)
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_refused_when_option_empty(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """F1/F3: with the option empty, the same run is refused with user_code_required."""
+    alarm = await _setup(hass, mock_config_entry, option=None)
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_not_awaited()
+
+    with pytest.raises(ServiceValidationError) as raised:
+        await hass.services.async_call(
+            "alarm_control_panel", "alarm_disarm", {"entity_id": alarm}, blocking=True
+        )
+    assert raised.value.translation_key == "user_code_required"
+    _disarms(panel_controller).assert_not_awaited()
+
+
+async def test_disarm_without_code_refused_from_other_context(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    hass_admin_user,
+    freezer,
+) -> None:
+    """F3: a dashboard tap (a user's context) and another automation's run are refused.
+
+    Ends with the named automation's own run, which is accepted, so the refusals
+    above are the check at work and not a missing feature.
+    """
+    alarm = await _setup(
+        hass,
+        mock_config_entry,
+        rules=[
+            _rule("morning_auto_disarm", FRONT_LOCK),
+            _rule("another_rule", KITCHEN_LOCK),
+        ],
+    )
+
+    with pytest.raises(ServiceValidationError) as raised:
+        await hass.services.async_call(
+            "alarm_control_panel",
+            "alarm_disarm",
+            {"entity_id": alarm},
+            blocking=True,
+            context=Context(user_id=hass_admin_user.id),
+        )
+    assert raised.value.translation_key == "user_code_required"
+
+    await _unlock(hass, KITCHEN_LOCK)
+    await _advance(hass, freezer, 15)
+    _disarms(panel_controller).assert_not_awaited()
+
+    await _unlock(hass, FRONT_LOCK)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_refused_when_automation_off_or_missing(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """F2: the named automation turned off mid-run (actions left running) is refused."""
+    await _setup(hass, mock_config_entry)
+
+    await _unlock(hass)
+    await hass.services.async_call(
+        "automation",
+        "turn_off",
+        {"entity_id": AUTOMATION, "stop_actions": False},
+        blocking=True,
+    )
+    assert hass.states.get(AUTOMATION).state == "off"
+    await _advance(hass, freezer, 15)
+    _disarms(panel_controller).assert_not_awaited()
+
+    # Back on, the next run is accepted.
+    await _relock(hass)
+    await hass.services.async_call(
+        "automation", "turn_on", {"entity_id": AUTOMATION}, blocking=True
+    )
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_refused_when_named_automation_is_missing(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Edge case 12: the option names an automation that was renamed or deleted."""
+    await _setup(hass, mock_config_entry, option="automation.renamed_away")
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 15)
+
+    _disarms(panel_controller).assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("system_status", "alarm_state"),
+    [
+        (PartitionSystemStatus.ARM_AWAY, PartitionAlarmState.NONE),
+        (PartitionSystemStatus.ARM_NIGHT, PartitionAlarmState.NONE),
+        (PartitionSystemStatus.ARM_STAY, PartitionAlarmState.ALARM),
+        (PartitionSystemStatus.ARM_AWAY, PartitionAlarmState.ALARM),
+        (PartitionSystemStatus.ARM_STAY_EXIT_DELAY, PartitionAlarmState.NONE),
+        (PartitionSystemStatus.ARM_AWAY_EXIT_DELAY, PartitionAlarmState.NONE),
+        (PartitionSystemStatus.UNKNOWN, PartitionAlarmState.NONE),
+        (PartitionSystemStatus.ARM_STAY, PartitionAlarmState.UNKNOWN),
+    ],
+)
+async def test_disarm_without_code_refused_when_armed_away_or_night(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+    system_status: PartitionSystemStatus,
+    alarm_state: PartitionAlarmState,
+) -> None:
+    """F5: Away, Night, a triggered alarm, an exit delay or an unknown state: refused.
+
+    Then the partition goes to armed Stay and the next run is accepted.
+    """
+    partition = panel_controller.state.partitions[0]
+    partition.system_status = system_status
+    partition.alarm_state = alarm_state
+    await _setup(hass, mock_config_entry)
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 15)
+    _disarms(panel_controller).assert_not_awaited()
+
+    partition.system_status = PartitionSystemStatus.ARM_STAY
+    partition.alarm_state = PartitionAlarmState.NONE
+    await _relock(hass)
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_allowed_in_entry_delay_from_stay(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """F2 / edge case 1: the door opened first, the entry delay runs from Stay: accepted."""
+    partition = panel_controller.state.partitions[0]
+    alarm = await _setup(hass, mock_config_entry)
+
+    await _unlock(hass)
+    partition.alarm_state = PartitionAlarmState.DELAY
+    await _advance(hass, freezer, 1)
+    assert hass.states.get(alarm).state == "armed_home"  # not rewritten by the mock
+    await _advance(hass, freezer, 2)
+
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_refused_in_entry_delay_from_away(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """F5: an entry delay whose system status is Arm Away is refused, Stay accepted after."""
+    partition = panel_controller.state.partitions[0]
+    partition.system_status = PartitionSystemStatus.ARM_AWAY
+    partition.alarm_state = PartitionAlarmState.DELAY
+    await _setup(hass, mock_config_entry)
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 15)
+    _disarms(panel_controller).assert_not_awaited()
+
+    partition.system_status = PartitionSystemStatus.ARM_STAY
+    await _relock(hass)
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_refused_from_manual_trigger_run(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    hass_admin_user,
+    freezer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Review fix 2: a run started by Run or automation.trigger (no trigger) is refused.
+
+    automation.trigger skips the conditions and gives the run a fresh context of
+    the named automation, so only the missing trigger tells it apart. The lock
+    run afterwards is accepted.
+    """
+    await _setup(hass, mock_config_entry)
+
+    for skip_condition in (True, False):
+        await hass.services.async_call(
+            "automation",
+            "trigger",
+            {"entity_id": AUTOMATION, "skip_condition": skip_condition},
+            blocking=False,  # blocking would wait out the run's delays
+            context=Context(user_id=hass_admin_user.id),
+        )
+        await _settle()
+        await _advance(hass, freezer, 15)
+    _disarms(panel_controller).assert_not_awaited()
+    assert "started by hand" in caplog.text
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_retry_12s_later_same_run_accepted(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Review fix 3: the retry about 12 s into the run is still that run's call.
+
+    Home Assistant forgets an entity's context after 5 s; the check must not.
+    """
+    _disarms(panel_controller).side_effect = [QolsysOperationTimeoutError(), None]
+    await _setup(hass, mock_config_entry)
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    assert _disarms(panel_controller).await_count == 1
+    await _advance(hass, freezer, 11)
+
+    assert _disarms(panel_controller).await_args_list == [
+        call(user_code=""),
+        call(user_code=""),
+    ]
+
+
+async def test_second_trigger_dropped_mid_run_retry_still_accepted(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Review fix 3: a second door mid-run is dropped (mode single); the retry still lands."""
+    _disarms(panel_controller).side_effect = [QolsysOperationTimeoutError(), None]
+    await _setup(hass, mock_config_entry)
+
+    await _unlock(hass, FRONT_LOCK)
+    await _advance(hass, freezer, 4)
+    await _unlock(hass, KITCHEN_LOCK)
+    await _advance(hass, freezer, 10)
+
+    assert _disarms(panel_controller).await_count == 2
+
+
+async def test_disarm_without_code_refused_when_run_started_over_2_minutes_ago(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """A run counts for 120 s (my call): a disarm sent later than that is refused."""
+    await _setup(
+        hass,
+        mock_config_entry,
+        rules=[_rule("morning_auto_disarm", FRONT_LOCK, first_wait=125, retry_wait=1)],
+    )
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 128)
+
+    _disarms(panel_controller).assert_not_awaited()
+
+
+async def test_disarm_with_code_unchanged_when_option_set(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+) -> None:
+    """F4: with the option set, a right code disarms and a wrong one is refused."""
+    alarm = await _setup(hass, mock_config_entry)
+    panel_controller.panel.check_user = MagicMock(side_effect=lambda c: 2 if c == "1234" else -1)
+
+    with pytest.raises(ServiceValidationError) as raised:
+        await hass.services.async_call(
+            "alarm_control_panel",
+            "alarm_disarm",
+            {"entity_id": alarm, "code": "9999"},
+            blocking=True,
+        )
+    assert raised.value.translation_key == "user_code_invalid"
+    _disarms(panel_controller).assert_not_awaited()
+
+    await hass.services.async_call(
+        "alarm_control_panel",
+        "alarm_disarm",
+        {"entity_id": alarm, "code": "1234"},
+        blocking=True,
+    )
+    _disarms(panel_controller).assert_awaited_once_with(user_code="1234")
+
+
+async def test_code_format_unchanged_with_option_set(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+) -> None:
+    """F7: the dashboard and the app still show the keypad and need the code."""
+    alarm = await _setup(hass, mock_config_entry)
+
+    state = hass.states.get(alarm)
+    assert state.state == "armed_home"
+    assert state.attributes["code_format"] == "number"
+    assert state.attributes["code_arm_required"] is True
+
+
+async def test_arming_unchanged_with_option_set(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+) -> None:
+    """F8: arming still needs no code (the arm code option stays off)."""
+    partition = panel_controller.state.partitions[0]
+    partition.system_status = PartitionSystemStatus.DISARM
+    alarm = await _setup(hass, mock_config_entry)
+
+    await hass.services.async_call(
+        "alarm_control_panel", "alarm_arm_home", {"entity_id": alarm}, blocking=True
+    )
+    cast(AsyncMock, partition.arm).assert_awaited_once_with(
+        PartitionArmingType.ARM_STAY, user_code=""
+    )
+
+
+async def test_no_code_disarm_logs_automation_not_code(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """F6: one INFO line naming the automation; no code, hash or user id in any record."""
+    alarm = await _setup(hass, mock_config_entry)
+    panel_controller.panel.check_user = MagicMock(return_value=7)
+    caplog.set_level(logging.DEBUG, logger="custom_components.qolsys_panel")
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    await hass.services.async_call(
+        "alarm_control_panel",
+        "alarm_disarm",
+        {"entity_id": alarm, "code": "482913"},
+        blocking=True,
+    )
+
+    ours = [
+        r for r in caplog.records if r.name.startswith("custom_components.qolsys_panel")
+    ]
+    accepted = [r for r in ours if "without a code" in r.getMessage()]
+    assert [(r.levelno, r.getMessage()) for r in accepted] == [
+        (logging.INFO, f"Disarmed without a code for {AUTOMATION}")
+    ]
+    for record in caplog.records:
+        message = record.getMessage()
+        assert "482913" not in message
+        assert "user_id" not in message
+        assert "pbkdf2" not in message.lower()

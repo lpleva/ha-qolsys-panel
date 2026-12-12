@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Iterable
+import json
 import logging
 from pathlib import Path
 from ssl import SSLError
@@ -18,6 +19,7 @@ from conftest import (
 )
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
 
 from custom_components.qolsys_panel.config_flow import (
     _CONFIG_FLOW_DEBUG_LOGGERS,
@@ -45,6 +47,7 @@ from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import AbortFlow, FlowResultType
+from homeassistant.helpers.selector import EntitySelector
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 # PKI folders on disk are the random MAC without separators
@@ -1177,3 +1180,104 @@ async def test_reauth_tolerates_newline_unique_id(
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
+
+
+
+# --- The automation that may disarm without a code (fork, 2026-12-12) --------
+
+OPTION_DISARM_AUTOMATION = "option_disarm_automation"
+
+OPTIONS_BEFORE_THE_FEATURE = {
+    OPTION_ARM_CODE: False,
+    OPTION_DISARM_CODE: True,
+    OPTION_TRIGGER_POLICE: False,
+    OPTION_TRIGGER_AUXILLIARY: False,
+    OPTION_TRIGGER_FIRE: False,
+    OPTION_PEEK_IN_PICTURE: True,
+    OPTION_MOTION_SENSOR_DELAY_ENABLED: False,
+    OPTION_MOTION_SENSOR_DELAY: 310,
+}
+
+
+def _schema_key(result, name: str):
+    data_schema = result["data_schema"]
+    assert data_schema is not None
+    return next((k for k in data_schema.schema if k == name), None)
+
+
+async def test_options_flow_offers_disarm_automation(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+    mock_config_entry: MockConfigEntry,
+):
+    """F1: an optional single entity selector limited to automations; it saves and clears."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options=OPTIONS_BEFORE_THE_FEATURE
+    )
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    key = _schema_key(result, OPTION_DISARM_AUTOMATION)
+    assert key is not None
+    assert isinstance(key, vol.Optional)
+    selector = result["data_schema"].schema[key]
+    assert isinstance(selector, EntitySelector)
+    assert selector.config["domain"] == ["automation"]
+    assert selector.config["multiple"] is False
+
+    chosen = {
+        **OPTIONS_BEFORE_THE_FEATURE,
+        OPTION_DISARM_AUTOMATION: "automation.morning_auto_disarm",
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], chosen
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(mock_config_entry.options) == chosen
+
+    # Shown again with the saved automation filled in; saving it empty clears it.
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    key = _schema_key(result, OPTION_DISARM_AUTOMATION)
+    assert key.description == {"suggested_value": "automation.morning_auto_disarm"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], OPTIONS_BEFORE_THE_FEATURE
+    )
+    await hass.async_block_till_done()
+    assert OPTION_DISARM_AUTOMATION not in mock_config_entry.options
+
+
+async def test_upgrade_leaves_disarm_automation_empty(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+    mock_config_entry: MockConfigEntry,
+):
+    """F1: an entry saved before the feature gets no automation by upgrading."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options=OPTIONS_BEFORE_THE_FEATURE
+    )
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert OPTION_DISARM_AUTOMATION not in mock_config_entry.options
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    key = _schema_key(result, OPTION_DISARM_AUTOMATION)
+    assert key is not None
+    assert not (key.description or {}).get("suggested_value")
+    assert key.default is vol.UNDEFINED
+
+
+@pytest.mark.parametrize(
+    "name", ["strings.json", "translations/en.json", "translations/fr-CA.json"]
+)
+def test_disarm_automation_option_is_labelled(name: str):
+    """F1: the option has a label and a help text in every language file."""
+    path = Path("custom_components/qolsys_panel") / name
+    step = json.loads(path.read_text(encoding="utf-8"))["options"]["step"]["init"]
+    assert step["data"][OPTION_DISARM_AUTOMATION] == (
+        "Automation that may disarm without a code"
+    )
+    assert "armed Home" in step["data_description"][OPTION_DISARM_AUTOMATION]
