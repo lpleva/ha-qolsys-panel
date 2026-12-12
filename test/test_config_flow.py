@@ -47,6 +47,7 @@ from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import AbortFlow, FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import EntitySelector
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
@@ -1186,6 +1187,7 @@ async def test_reauth_tolerates_newline_unique_id(
 # --- The automation that may disarm without a code (fork, 2026-12-12) --------
 
 OPTION_DISARM_AUTOMATION = "option_disarm_automation"
+OPTION_DISARM_AUTOMATION_ID = "option_disarm_automation_id"
 
 OPTIONS_BEFORE_THE_FEATURE = {
     OPTION_ARM_CODE: False,
@@ -1210,7 +1212,14 @@ async def test_options_flow_offers_disarm_automation(
     mock_setup_entry: AsyncMock,
     mock_config_entry: MockConfigEntry,
 ):
-    """F1: an optional single entity selector limited to automations; it saves and clears."""
+    """F1: an optional single entity selector limited to automations; it saves and clears.
+
+    Saving also stores the automation's registry unique id (its config id), which is
+    what the alarm checks (review B1).
+    """
+    er.async_get(hass).async_get_or_create(
+        "automation", "automation", "morning_auto_disarm", suggested_object_id="morning_auto_disarm"
+    )
     mock_config_entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(
         mock_config_entry, options=OPTIONS_BEFORE_THE_FEATURE
@@ -1236,7 +1245,10 @@ async def test_options_flow_offers_disarm_automation(
     )
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert dict(mock_config_entry.options) == chosen
+    assert dict(mock_config_entry.options) == {
+        **chosen,
+        OPTION_DISARM_AUTOMATION_ID: "morning_auto_disarm",
+    }
 
     # Shown again with the saved automation filled in; saving it empty clears it.
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
@@ -1247,6 +1259,66 @@ async def test_options_flow_offers_disarm_automation(
     )
     await hass.async_block_till_done()
     assert OPTION_DISARM_AUTOMATION not in mock_config_entry.options
+    assert OPTION_DISARM_AUTOMATION_ID not in mock_config_entry.options
+
+
+async def test_options_flow_refuses_an_automation_without_a_unique_id(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+    mock_config_entry: MockConfigEntry,
+):
+    """Review B1: an automation with no registry entry (no id) can't be named: form error."""
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options=OPTIONS_BEFORE_THE_FEATURE
+    )
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**OPTIONS_BEFORE_THE_FEATURE, OPTION_DISARM_AUTOMATION: "automation.no_id_rule"},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {OPTION_DISARM_AUTOMATION: "disarm_automation_has_no_id"}
+    assert OPTION_DISARM_AUTOMATION not in mock_config_entry.options
+
+
+async def test_options_form_follows_a_renamed_rule(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+    mock_config_entry: MockConfigEntry,
+):
+    """The form shows the rule's current entity id, found from the stored unique id."""
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "automation", "automation", "morning_auto_disarm", suggested_object_id="renamed_rule"
+    )
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        options={
+            **OPTIONS_BEFORE_THE_FEATURE,
+            OPTION_DISARM_AUTOMATION: "automation.morning_auto_disarm",
+            OPTION_DISARM_AUTOMATION_ID: "morning_auto_disarm",
+        },
+    )
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    key = _schema_key(result, OPTION_DISARM_AUTOMATION)
+    assert key.description == {"suggested_value": "automation.renamed_rule"}
+
+
+@pytest.mark.parametrize(
+    "name", ["strings.json", "translations/en.json", "translations/fr-CA.json"]
+)
+def test_disarm_automation_error_is_worded(name: str):
+    path = Path("custom_components/qolsys_panel") / name
+    errors = json.loads(path.read_text(encoding="utf-8"))["options"]["error"]
+    assert "id" in errors["disarm_automation_has_no_id"]
 
 
 async def test_upgrade_leaves_disarm_automation_empty(

@@ -45,6 +45,7 @@ from homeassistant.components.alarm_control_panel import (
 from homeassistant.const import Platform
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 UID = PANEL_MAC
@@ -622,6 +623,8 @@ async def test_arm_refused_by_a_real_smoke_heat_zone_reads_as_a_safety_zone(
 # announced by its automation_triggered event.
 
 OPTION_DISARM_AUTOMATION = "option_disarm_automation"
+OPTION_DISARM_AUTOMATION_ID = "option_disarm_automation_id"
+RULE_ID = "morning_auto_disarm"
 AUTOMATION = "automation.morning_auto_disarm"
 OTHER_AUTOMATION = "automation.another_rule"
 FRONT_LOCK = "lock.front_door_lock"
@@ -701,11 +704,14 @@ async def _setup(
     *,
     option: str | None = AUTOMATION,
     rules: list[dict] | None = None,
+    option_id: str | None = RULE_ID,
 ) -> str:
     """Set up the alarm with the disarm code on, the option, and the automations."""
     options = {OPTION_DISARM_CODE: True}
     if option is not None:
         options[OPTION_DISARM_AUTOMATION] = option
+        if option_id is not None:
+            options[OPTION_DISARM_AUTOMATION_ID] = option_id
     entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(entry, options=options)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1150,3 +1156,192 @@ async def test_no_code_disarm_logs_automation_not_code(
         assert "user id" not in message
         assert "pbkdf2" not in message
         assert "hash" not in message
+
+
+# --- Review round 1 (2026-12-12): verify the run itself, keyed on the unique id ----
+
+
+async def test_disarm_without_code_refused_for_a_forged_automation_triggered_event(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    hass_admin_user,
+    freezer,
+) -> None:
+    """Review B1: a script that fires a fake automation_triggered event, then disarms, is refused.
+
+    Any script can fire that event with the rule's entity id and a source; only a
+    real, active run of the rule may disarm. The lock run afterwards is accepted.
+    """
+    alarm = await _setup(hass, mock_config_entry)
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "sneaky": {
+                    "sequence": [
+                        {
+                            "event": "automation_triggered",
+                            "event_data": {
+                                "entity_id": AUTOMATION,
+                                "name": "morning_auto_disarm",
+                                "source": "state of lock.front_door_lock",
+                            },
+                        },
+                        {
+                            "action": "alarm_control_panel.alarm_disarm",
+                            "target": {"entity_id": alarm},
+                            "continue_on_error": True,
+                        },
+                    ]
+                }
+            }
+        },
+    )
+    await _settle()
+    await hass.services.async_call(
+        "script", "sneaky", {}, blocking=True, context=Context(user_id=hass_admin_user.id)
+    )
+    _disarms(panel_controller).assert_not_awaited()
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_refused_from_a_run_that_has_ended(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Review B1: a real run's context, reused after the run ended, is refused."""
+    alarm = await _setup(hass, mock_config_entry)
+    contexts: list[Context] = []
+    hass.bus.async_listen("automation_triggered", lambda event: contexts.append(event.context))
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 15)  # the run's two disarms and both waits are over
+    assert _disarms(panel_controller).await_count == 1
+    assert hass.states.get(AUTOMATION).attributes["current"] == 0
+    (context,) = contexts
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "alarm_control_panel",
+            "alarm_disarm",
+            {"entity_id": alarm},
+            blocking=True,
+            context=context,
+        )
+    assert _disarms(panel_controller).await_count == 1
+
+
+async def test_disarm_without_code_keys_on_the_unique_id_not_the_entity_id(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Review B1: another automation holding the rule's entity id gains nothing.
+
+    The option names config id morning_auto_disarm; here the automation at
+    automation.morning_auto_disarm has id "impostor", so its run is refused.
+    """
+    impostor = _rule("morning_auto_disarm", FRONT_LOCK)
+    impostor["id"] = "impostor"
+    await _setup(hass, mock_config_entry, rules=[impostor])
+    assert hass.states.get(AUTOMATION) is not None
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 15)
+
+    _disarms(panel_controller).assert_not_awaited()
+
+
+async def test_disarm_without_code_follows_the_rule_when_it_is_renamed(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """The rule renamed to another entity id is still the rule: its run is accepted."""
+    await _setup(hass, mock_config_entry)
+    er.async_get(hass).async_update_entity(AUTOMATION, new_entity_id="automation.renamed_rule")
+    await _settle()
+    assert hass.states.get("automation.renamed_rule") is not None
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+
+    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+
+
+async def test_disarm_without_code_refused_without_the_unique_id(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """An option saved with an entity id but no unique id (no registry entry) is refused."""
+    await _setup(hass, mock_config_entry, option_id=None)
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 15)
+
+    _disarms(panel_controller).assert_not_awaited()
+
+
+async def test_home_assistant_run_internals_still_have_the_shape_we_read(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Pins the private Home Assistant internals the check reads, so an HA change fails here.
+
+    hass.data["automation"].get_entity(id).action_script._runs is the list of
+    active runs; each run's _context is the context its service calls carry, and
+    its _variables["trigger"] holds the trigger (a state trigger: platform "state",
+    entity_id, from_state, to_state; Run / automation.trigger: platform None).
+    """
+    calls: list[Context] = []
+
+    async def spy(call) -> None:
+        calls.append(call.context)
+
+    hass.services.async_register("qolsys_test", "spy", spy)
+    rule = _rule("spy_rule", KITCHEN_LOCK)
+    rule["actions"][1:] = [
+        {"action": "qolsys_test.spy"},
+        {"delay": {"seconds": 5}},
+    ]
+    await _setup(hass, mock_config_entry, rules=[_rule("morning_auto_disarm", FRONT_LOCK), rule])
+    component = hass.data["automation"]
+    entity = component.get_entity(AUTOMATION)
+    assert entity is not None
+    assert entity.action_script._runs == []
+    spy_entity = component.get_entity("automation.spy_rule")
+    await _unlock(hass, KITCHEN_LOCK)
+    await _advance(hass, freezer, 1)
+
+    (run,) = spy_entity.action_script._runs
+    assert run._context is calls[0]
+    trigger = run._variables["trigger"]
+    assert trigger["platform"] == "state"
+    assert trigger["entity_id"] == KITCHEN_LOCK
+    assert trigger["to_state"].state == "unlocked"
+    assert trigger["from_state"].state == "locked"
+    assert spy_entity.action_script.last_triggered is not None
+
+    await hass.services.async_call(
+        "automation", "trigger", {"entity_id": "automation.spy_rule"}, blocking=False
+    )
+    await _advance(hass, freezer, 6)
+    await hass.services.async_call(
+        "automation", "trigger", {"entity_id": "automation.spy_rule"}, blocking=False
+    )
+    await _settle()
+    (run,) = spy_entity.action_script._runs
+    assert run._variables["trigger"] == {"platform": None}
