@@ -165,6 +165,74 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
                 return entity_id, automation, run
         return None
 
+    def _warn_refused(self, reason: str) -> None:
+        """One WARNING for a codeless disarm refused while the option is set (live test
+        2026-12-12: the refusal paths were silent). Nothing when the option is empty."""
+        if self._disarm_automation_id is None:
+            return
+        _LOGGER.warning(
+            "Refused a disarm without a code for automation id %s: %s [%s]",
+            self._disarm_automation_id,
+            reason,
+            self._codeless_diagnostics(),
+        )
+
+    def _codeless_diagnostics(self) -> str:
+        """The facts that decide a codeless disarm, for the log: the call's context id and
+        parent id, its age against CALL_CONTEXT_MAX_AGE_SECONDS, the automation entity found
+        (or why not), and each active run's context id, parent id and the type and keys of
+        its variables. Ids and key names only, never a value, so no code can appear."""
+        parts: list[str] = []
+        context = self._context
+        context_set = self._context_set
+        if context is None:
+            parts.append("call context: none")
+        else:
+            age = "unknown" if context_set is None else f"{time.time() - context_set:.2f} s"
+            parts.append(
+                f"call context id={context.id} parent_id={context.parent_id}"
+                f" age={age} (max {CALL_CONTEXT_MAX_AGE_SECONDS} s)"
+            )
+        unique_id = self._disarm_automation_id
+        entity_id = (
+            er.async_get(self.hass).async_get_entity_id(
+                AUTOMATION_DOMAIN, AUTOMATION_DOMAIN, unique_id
+            )
+            if unique_id is not None and self.hass is not None
+            else None
+        )
+        component = self.hass.data.get(AUTOMATION_DOMAIN) if self.hass is not None else None
+        if entity_id is None:
+            parts.append(f"automation: no registry entry with unique id {unique_id}")
+            return "; ".join(parts)
+        if component is None:
+            parts.append(f"automation: {entity_id}, but the automation component is not loaded")
+            return "; ".join(parts)
+        automation = component.get_entity(entity_id)
+        if automation is None:
+            parts.append(f"automation: {entity_id}, but no loaded entity has that id")
+            return "; ".join(parts)
+        runs = getattr(getattr(automation, "action_script", None), "_runs", None)
+        if not isinstance(runs, list):
+            parts.append(f"automation: {entity_id}; its runs are not readable ({type(runs).__name__})")
+            return "; ".join(parts)
+        described = []
+        for run in runs:
+            run_context = getattr(run, "_context", None)
+            variables = getattr(run, "_variables", None)
+            try:
+                keys = sorted(str(k) for k in variables.keys())  # type: ignore[union-attr]
+            except Exception:  # noqa: BLE001
+                keys = ["<unreadable>"]
+            described.append(
+                f"run context id={getattr(run_context, 'id', None)}"
+                f" parent_id={getattr(run_context, 'parent_id', None)}"
+                f" variables={type(variables).__name__} keys={keys}"
+            )
+        parts.append(f"automation: {entity_id}; {len(runs)} active runs")
+        parts.extend(described)
+        return "; ".join(parts)
+
     def _may_disarm_without_code(self) -> bool:
         """Whether this disarm call is the named automation's, and may skip the code.
 
@@ -182,12 +250,20 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
         """
         context = self._context
         context_set = self._context_set
+        if self._disarm_automation_id is not None:
+            _LOGGER.info(
+                "Codeless disarm requested; checking it against automation id %s",
+                self._disarm_automation_id,
+            )
         if context is None or context_set is None:
+            self._warn_refused("the call carries no context")
             return False
         if time.time() - context_set > CALL_CONTEXT_MAX_AGE_SECONDS:
+            self._warn_refused("the call's context is too old")
             return False
         found = self._disarm_automation_run(context.id)
         if found is None:
+            self._warn_refused("no active run of the automation carries the call's context")
             return False
         entity_id, automation, run = found
 
@@ -227,7 +303,10 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
             refusal = "the alarm is not armed Home or in an entry delay from armed Home"
         if refusal is not None:
             _LOGGER.warning(
-                "Refused a disarm without a code for %s: %s", entity_id, refusal
+                "Refused a disarm without a code for %s: %s [%s]",
+                entity_id,
+                refusal,
+                self._codeless_diagnostics(),
             )
             return False
         self._disarm_automation_entity_id = entity_id

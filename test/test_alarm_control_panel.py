@@ -5,6 +5,7 @@ from collections.abc import Generator
 from datetime import timedelta
 import json
 import logging
+import time
 from pathlib import Path
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, call, patch
@@ -1347,3 +1348,150 @@ async def test_home_assistant_run_internals_still_have_the_shape_we_read(
     await _settle()
     (run,) = spy_entity.action_script._runs
     assert run._variables["trigger"] == {"platform": None}
+
+
+
+# --- Live test 2026-12-12: codeless refusals are never silent, with the facts --------------
+
+
+def _our_records(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == level and r.name.startswith("custom_components.qolsys_panel")
+    ]
+
+
+async def test_codeless_refusal_with_no_matching_run_warns_with_the_facts(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    hass_admin_user,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="custom_components.qolsys_panel")
+    alarm = await _setup(hass, mock_config_entry)
+    context = Context(user_id=hass_admin_user.id)
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "alarm_control_panel", "alarm_disarm", {"entity_id": alarm},
+            blocking=True, context=context,
+        )
+
+    assert _our_records(caplog, logging.INFO) == [
+        f"Codeless disarm requested; checking it against automation id {RULE_ID}"
+    ]
+    (warning,) = _our_records(caplog, logging.WARNING)
+    assert warning.startswith(
+        f"Refused a disarm without a code for automation id {RULE_ID}: "
+        "no active run of the automation carries the call's context ["
+    )
+    assert f"call context id={context.id} parent_id=None age=" in warning
+    assert "(max 2 s)" in warning
+    assert f"automation: {AUTOMATION}; 0 active runs" in warning
+
+
+async def test_codeless_refusal_lists_each_active_run(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    hass_admin_user,
+    freezer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A run in progress (here in its 2 s delay) is listed with its context ids and the
+    type and keys of its variables, never their values."""
+    alarm = await _setup(hass, mock_config_entry)
+    contexts: list[Context] = []
+    hass.bus.async_listen("automation_triggered", lambda e: contexts.append(e.context))
+    await _unlock(hass)
+    await _advance(hass, freezer, 1)
+    (run_context,) = contexts
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "alarm_control_panel", "alarm_disarm", {"entity_id": alarm},
+            blocking=True, context=Context(user_id=hass_admin_user.id),
+        )
+
+    (warning,) = _our_records(caplog, logging.WARNING)
+    assert f"automation: {AUTOMATION}; 1 active runs" in warning
+    assert f"run context id={run_context.id} parent_id={run_context.parent_id}" in warning
+    assert "variables=ScriptRunVariables keys=[" in warning
+    assert "'trigger'" in warning
+    assert "locked" not in warning  # keys only, no state values
+
+
+@pytest.mark.parametrize(
+    ("context_age", "reason", "fact"),
+    [
+        (None, "the call carries no context", "call context: none"),
+        (5.0, "the call's context is too old", "age=5."),
+    ],
+)
+async def test_codeless_refusal_without_a_fresh_context_warns(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    context_age: float | None,
+    reason: str,
+    fact: str,
+) -> None:
+    alarm = await _setup(hass, mock_config_entry)
+    entity = hass.data["alarm_control_panel"].get_entity(alarm)
+    if context_age is None:
+        entity._context = None
+        entity._context_set = None
+    else:
+        entity._context = Context()
+        entity._context_set = time.time() - context_age
+
+    with pytest.raises(ServiceValidationError):
+        await entity.async_alarm_disarm(None)
+
+    (warning,) = _our_records(caplog, logging.WARNING)
+    assert warning.startswith(
+        f"Refused a disarm without a code for automation id {RULE_ID}: {reason} ["
+    )
+    assert fact in warning
+
+
+async def test_codeless_refusal_names_a_missing_automation(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    hass_admin_user,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    alarm = await _setup(hass, mock_config_entry, option_id="gone_rule")
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "alarm_control_panel", "alarm_disarm", {"entity_id": alarm},
+            blocking=True, context=Context(user_id=hass_admin_user.id),
+        )
+
+    (warning,) = _our_records(caplog, logging.WARNING)
+    assert "automation: no registry entry with unique id gone_rule" in warning
+
+
+async def test_no_codeless_log_lines_when_the_option_is_empty(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    hass_admin_user,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="custom_components.qolsys_panel")
+    alarm = await _setup(hass, mock_config_entry, option=None)
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "alarm_control_panel", "alarm_disarm", {"entity_id": alarm},
+            blocking=True, context=Context(user_id=hass_admin_user.id),
+        )
+
+    assert not [m for m in _our_records(caplog, logging.INFO) if "odeless" in m]
+    assert _our_records(caplog, logging.WARNING) == []
