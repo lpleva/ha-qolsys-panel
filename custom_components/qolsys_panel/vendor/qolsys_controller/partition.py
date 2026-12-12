@@ -169,10 +169,15 @@ class QolsysPartition(QolsysObservable):
             self.last_error = PartitionError.PANEL_TIMEOUT
             raise err
 
-    async def disarm(self, user_code: str = "") -> None:
+    async def disarm(self, user_code: str = "", skip_user_code: bool = False) -> None:
         try:
             self.last_error = PartitionError.NONE
-            await self._controller.commands.panel.disarm(self.id, user_code, self.command_arm_stay_silent_disarming)
+            await self._controller.commands.panel.disarm(
+                self.id,
+                user_code,
+                self.command_arm_stay_silent_disarming,
+                skip_user_code=skip_user_code,
+            )
 
         except QolsysUserCodeError as err:
             LOGGER.debug("MQTT: disarm command error - user_code error")

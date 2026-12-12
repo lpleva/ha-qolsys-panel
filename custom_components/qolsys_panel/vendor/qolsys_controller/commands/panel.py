@@ -510,7 +510,20 @@ class PanelCommands:
         LOGGER.debug("MQTT Panel Client - Receiving dealerLogo command")
         return response
 
-    async def disarm(self, partition_id: str, user_code: str = "", silent_disarming: bool = False) -> dict[str, Any]:
+    async def disarm(
+        self,
+        partition_id: str,
+        user_code: str = "",
+        silent_disarming: bool = False,
+        skip_user_code: bool = False,
+    ) -> dict[str, Any]:
+        """Disarm a partition.
+
+        skip_user_code=True skips the local code check below. Only the integration's
+        alarm entity passes it, after its own check accepted a disarm with no code from
+        the one automation named in its options (fork, 2026-12-12); the command then goes
+        out as user 1, the id used when the code check is off.
+        """
         partition = self._controller.state.partition(partition_id)
         if not partition:
             LOGGER.error("MQTT Panel Client - disarm command error - Unknow Partition")
@@ -518,7 +531,7 @@ class PanelCommands:
 
         # Do local user code verification
         user_id = 1
-        if self._controller.settings.check_user_code_on_disarm:
+        if self._controller.settings.check_user_code_on_disarm and not skip_user_code:
             # Audit H3: check_user derives a PBKDF2 hash, so keep it off the loop.
             user_id = await asyncio.to_thread(self._controller.panel.check_user, user_code)
             if user_id == -1:

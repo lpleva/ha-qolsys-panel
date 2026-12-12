@@ -1,5 +1,6 @@
 """Library-side arm and disarm guards (audit L1, C1 defence in depth)."""
 
+import json
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -92,6 +93,42 @@ async def test_disarm_refuses_an_empty_code_in_the_library(
 
     with pytest.raises(QolsysUserCodeError):
         await commands.disarm("1", "")
+
+
+async def test_disarm_skips_the_library_check_only_when_told_to(
+    commands: PanelCommands,
+) -> None:
+    """Live test 2026-12-12: the integration accepted the named automation's no-code
+    disarm, then this check refused the empty code. With skip_user_code=True (passed only
+    by the entity after its own no-code check accepted the call) the library sends the
+    disarm as user 1, the id it uses when the code check is off."""
+    commands._controller.settings.check_user_code_on_disarm = True
+    commands._controller.panel.check_user = MagicMock(return_value=-1)
+    partition = commands._controller.state.partition.return_value
+    partition.alarm_state = None
+    partition.system_status = None
+    commands._controller.settings.random_mac = "aa:bb:cc:dd:ee:01"
+
+    with patch(SEND) as send:
+        send.return_value.send_command = AsyncMock(return_value={})
+        await commands.disarm("1", "", skip_user_code=True)
+
+    commands._controller.panel.check_user.assert_not_called()
+    (request,) = send.return_value.append_ipc_request.call_args.args
+    assert json.loads(request[0]["dataValue"])["userID"] == 1
+
+
+async def test_disarm_without_skip_still_refuses_an_empty_code(
+    commands: PanelCommands,
+) -> None:
+    """The default stays the C1 defence: no skip, empty code, refused, nothing sent."""
+    commands._controller.settings.check_user_code_on_disarm = True
+    commands._controller.panel.check_user = MagicMock(return_value=-1)
+
+    with patch(SEND) as send, pytest.raises(QolsysUserCodeError):
+        await commands.disarm("1", "", skip_user_code=False)
+
+    send.assert_not_called()
 
 
 # --- The L1 guard re-proven on real zones (regression for 687ab08) -----------

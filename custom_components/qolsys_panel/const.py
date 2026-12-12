@@ -22,6 +22,11 @@ OPTION_DISARM_AUTOMATION = "option_disarm_automation"
 # what the alarm checks, so a rename keeps it and an impostor at the old entity id
 # does not get it (review B1).
 OPTION_DISARM_AUTOMATION_ID = "option_disarm_automation_id"
+# Sent by the entry's update listener when only the disarm-automation option changed, so
+# the alarm entity takes the new automation id without a reload (live test 2026-12-12).
+SIGNAL_DISARM_AUTOMATION = "qolsys_panel_disarm_automation_{}"
+# The options that take effect without a reload; any other option change reloads the entry.
+LIVE_OPTIONS = ("option_disarm_automation", "option_disarm_automation_id")
 
 SERVICE_TRIGGER_POLICE = "trigger_police"
 SERVICE_TRIGGER_AUXILLIARY = "trigger_auxilliary"

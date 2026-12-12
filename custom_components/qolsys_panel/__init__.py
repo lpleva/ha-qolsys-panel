@@ -19,6 +19,7 @@ from homeassistant.helpers import (
     issue_registry as ir,
 )
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
 from homeassistant.helpers.typing import ConfigType
 
@@ -29,10 +30,13 @@ from .const import (
     DEFAULT_MOTION_SENSOR_DELAY,
     DEFAULT_MOTION_SENSOR_DELAY_ENABLED,
     DOMAIN,
+    LIVE_OPTIONS,
     OPTION_ARM_CODE,
+    OPTION_DISARM_AUTOMATION_ID,
     OPTION_DISARM_CODE,
     OPTION_MOTION_SENSOR_DELAY,
     OPTION_MOTION_SENSOR_DELAY_ENABLED,
+    SIGNAL_DISARM_AUTOMATION,
 )
 from .services import async_setup_services
 from .stale_devices import (
@@ -390,7 +394,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: QolsysPanelConfigEntry) 
     await watch.async_start()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Options: the disarm-automation option takes effect at once; any other option is
+    # read by the controller at setup, so changing it reloads the entry (live test
+    # 2026-12-12: the option alone needed a manual reload).
+    setup_options = hass.data.setdefault(f"{DOMAIN}_setup_options", {})
+    setup_options[entry.entry_id] = dict(entry.options)
+
+    @callback
+    def _forget_setup_options() -> None:
+        setup_options.pop(entry.entry_id, None)
+
+    entry.async_on_unload(_forget_setup_options)
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
+
+
+def _without_live_options(options: dict) -> dict:
+    return {k: v for k, v in options.items() if k not in LIVE_OPTIONS}
+
+
+async def _async_options_updated(
+    hass: HomeAssistant, entry: QolsysPanelConfigEntry
+) -> None:
+    """Apply a disarm-automation change in place; reload for any other option."""
+    setup_options = hass.data.get(f"{DOMAIN}_setup_options", {})
+    before = setup_options.get(entry.entry_id, {})
+    if _without_live_options(before) != _without_live_options(dict(entry.options)):
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+        return
+    setup_options[entry.entry_id] = dict(entry.options)
+    async_dispatcher_send(
+        hass,
+        SIGNAL_DISARM_AUTOMATION.format(entry.entry_id),
+        entry.options.get(OPTION_DISARM_AUTOMATION_ID) or None,
+    )
 
 
 async def async_unload_entry(

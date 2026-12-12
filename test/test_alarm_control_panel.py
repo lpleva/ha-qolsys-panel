@@ -772,7 +772,7 @@ async def test_disarm_without_code_from_named_automation_run(
     await _unlock(hass)
     await _advance(hass, freezer, 3)
 
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_refused_when_option_empty(
@@ -834,7 +834,7 @@ async def test_disarm_without_code_refused_from_other_context(
 
     await _unlock(hass, FRONT_LOCK)
     await _advance(hass, freezer, 3)
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_refused_when_automation_off_or_missing(
@@ -864,7 +864,7 @@ async def test_disarm_without_code_refused_when_automation_off_or_missing(
     )
     await _unlock(hass)
     await _advance(hass, freezer, 3)
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_refused_when_named_automation_is_missing(
@@ -923,7 +923,7 @@ async def test_disarm_without_code_refused_when_armed_away_or_night(
     await _relock(hass)
     await _unlock(hass)
     await _advance(hass, freezer, 3)
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_allowed_in_entry_delay_from_stay(
@@ -942,7 +942,7 @@ async def test_disarm_without_code_allowed_in_entry_delay_from_stay(
     assert hass.states.get(alarm).state == "armed_home"  # not rewritten by the mock
     await _advance(hass, freezer, 2)
 
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_refused_in_entry_delay_from_away(
@@ -965,7 +965,7 @@ async def test_disarm_without_code_refused_in_entry_delay_from_away(
     await _relock(hass)
     await _unlock(hass)
     await _advance(hass, freezer, 3)
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_refused_from_manual_trigger_run(
@@ -999,7 +999,7 @@ async def test_disarm_without_code_refused_from_manual_trigger_run(
 
     await _unlock(hass)
     await _advance(hass, freezer, 3)
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_retry_12s_later_same_run_accepted(
@@ -1021,8 +1021,8 @@ async def test_retry_12s_later_same_run_accepted(
     await _advance(hass, freezer, 11)
 
     assert _disarms(panel_controller).await_args_list == [
-        call(user_code=""),
-        call(user_code=""),
+        call(user_code="", skip_user_code=True),
+        call(user_code="", skip_user_code=True),
     ]
 
 
@@ -1130,7 +1130,8 @@ async def test_no_code_disarm_logs_automation_not_code(
     freezer,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """F6: one INFO line naming the automation; no code, hash or user id in any record."""
+    """F6: one line naming the automation, at WARNING so a live success shows at the default
+    log level (live test 2026-12-12); no code, hash or user id in any record."""
     alarm = await _setup(hass, mock_config_entry)
     panel_controller.panel.check_user = MagicMock(return_value=7)
     caplog.set_level(logging.DEBUG, logger="custom_components.qolsys_panel")
@@ -1149,7 +1150,7 @@ async def test_no_code_disarm_logs_automation_not_code(
     ]
     accepted = [r for r in ours if "without a code" in r.getMessage()]
     assert [(r.levelno, r.getMessage()) for r in accepted] == [
-        (logging.INFO, f"Disarmed without a code for {AUTOMATION}")
+        (logging.WARNING, f"Disarmed without a code for {AUTOMATION}")
     ]
     for record in caplog.records:
         assert "482913" not in record.getMessage()
@@ -1210,7 +1211,7 @@ async def test_disarm_without_code_refused_for_a_forged_automation_triggered_eve
 
     await _unlock(hass)
     await _advance(hass, freezer, 3)
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_refused_from_a_run_that_has_ended(
@@ -1278,7 +1279,7 @@ async def test_disarm_without_code_follows_the_rule_when_it_is_renamed(
     await _unlock(hass)
     await _advance(hass, freezer, 3)
 
-    _disarms(panel_controller).assert_awaited_once_with(user_code="")
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
 
 
 async def test_disarm_without_code_refused_without_the_unique_id(
@@ -1495,3 +1496,96 @@ async def test_no_codeless_log_lines_when_the_option_is_empty(
 
     assert not [m for m in _our_records(caplog, logging.INFO) if "odeless" in m]
     assert _our_records(caplog, logging.WARNING) == []
+
+
+
+# --- Live test 2026-12-12: the library re-checks the code; options without a reload --------
+
+
+async def test_accepted_disarm_tells_the_library_to_skip_its_code_check(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Live failure, HA 2026.12.2: the rule's run was accepted, then the vendored library's
+    own code check (audit C1, defence in depth) refused the empty code with
+    QolsysUserCodeError: "That user code is not valid". Here the partition behaves like the
+    library: an empty code is refused unless the entity says it already accepted the call."""
+    partition = panel_controller.state.partitions[0]
+
+    async def library_disarm(user_code: str = "", skip_user_code: bool = False) -> None:
+        if not skip_user_code and panel_controller.panel.check_user(user_code) == -1:
+            raise QolsysUserCodeError
+        partition.system_status = PartitionSystemStatus.DISARM
+
+    partition.disarm.side_effect = library_disarm
+    await _setup(hass, mock_config_entry)
+
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+
+    partition.disarm.assert_awaited_once_with(user_code="", skip_user_code=True)
+    assert partition.system_status == PartitionSystemStatus.DISARM
+
+
+async def test_a_coded_disarm_keeps_the_library_check(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+) -> None:
+    """Only the accepted no-code call skips the library's check; a coded one keeps it."""
+    alarm = await _setup(hass, mock_config_entry)
+    panel_controller.panel.check_user = MagicMock(return_value=3)
+
+    await hass.services.async_call(
+        "alarm_control_panel", "alarm_disarm", {"entity_id": alarm, "code": "1234"}, blocking=True
+    )
+
+    _disarms(panel_controller).assert_awaited_once_with(user_code="1234")
+
+
+async def test_a_saved_option_takes_effect_without_a_reload(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """Bug #2 from the live test: the option set after setup reaches the alarm entity
+    through an update listener, with no reload (the controller is set up once)."""
+    alarm = await _setup(hass, mock_config_entry, option=None)
+    entity = hass.data["alarm_control_panel"].get_entity(alarm)
+    assert entity._disarm_automation_id is None
+
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        options={
+            **mock_config_entry.options,
+            OPTION_DISARM_AUTOMATION: AUTOMATION,
+            OPTION_DISARM_AUTOMATION_ID: RULE_ID,
+        },
+    )
+    await _settle()
+
+    assert hass.data["alarm_control_panel"].get_entity(alarm) is entity
+    assert entity._disarm_automation_id == RULE_ID
+    assert panel_controller.run_forever.await_count == 1
+    await _unlock(hass)
+    await _advance(hass, freezer, 3)
+    _disarms(panel_controller).assert_awaited_once_with(user_code="", skip_user_code=True)
+
+
+async def test_another_option_change_still_reloads(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+) -> None:
+    """Changing any other option still reloads the entry (the controller reads those at setup)."""
+    await _setup(hass, mock_config_entry)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options={**mock_config_entry.options, OPTION_DISARM_CODE: False}
+    )
+    await hass.async_block_till_done()
+
+    assert panel_controller.run_forever.await_count == 2
+

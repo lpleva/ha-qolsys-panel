@@ -15,13 +15,14 @@ from homeassistant.components.alarm_control_panel import (
     CodeFormat,
 )
 from homeassistant.const import STATE_ON
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, OPTION_DISARM_AUTOMATION_ID
+from .const import DOMAIN, OPTION_DISARM_AUTOMATION_ID, SIGNAL_DISARM_AUTOMATION
 from .entity import QolsysPartitionEntity
 from .types import QolsysPanelConfigEntry
 from .vendor.qolsys_controller import qolsys_controller
@@ -99,6 +100,7 @@ async def async_setup_entry(
                 partition.id,
                 unique_id,
                 disarm_automation_id,
+                config_entry.entry_id,
             )
         )
 
@@ -122,8 +124,10 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
         partition_id: str,
         unique_id: str,
         disarm_automation_id: str | None = None,
+        entry_id: str | None = None,
     ) -> None:
         super().__init__(QolsysPanel, partition_id, unique_id)
+        self._entry_id = entry_id
         self._attr_unique_id = self._partition_unique_id
         # The registry unique id (config id) of the one automation that may
         # disarm without a code (the integration option; empty by default, so
@@ -131,6 +135,22 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
         self._disarm_automation_id = disarm_automation_id or None
         # The automation's entity id as found for the last accepted call (for the log).
         self._disarm_automation_entity_id: str | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Take a new disarm-automation option without a reload (update listener)."""
+        await super().async_added_to_hass()
+        if self._entry_id is not None:
+            self.async_on_remove(
+                async_dispatcher_connect(
+                    self.hass,
+                    SIGNAL_DISARM_AUTOMATION.format(self._entry_id),
+                    self._async_set_disarm_automation,
+                )
+            )
+
+    @callback
+    def _async_set_disarm_automation(self, disarm_automation_id: str | None) -> None:
+        self._disarm_automation_id = disarm_automation_id or None
 
     def _disarm_automation_run(self, context_id: str) -> tuple[str, Any, Any] | None:
         """(entity id, automation entity, run) for the named automation's active run with this context id.
@@ -398,16 +418,25 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
 
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Disarm this panel."""
+        accepted_without_code = False
         if self.QolsysPanel.settings.check_user_code_on_disarm:
             if not code and self._may_disarm_without_code():
-                _LOGGER.info(
+                accepted_without_code = True
+                # WARNING, not INFO: a live success must show at Home Assistant's
+                # default log level (live test 2026-12-12).
+                _LOGGER.warning(
                     "Disarmed without a code for %s", self._disarm_automation_entity_id
                 )
             else:
                 await self._validate_user_code(code, "DISARM")
 
         try:
-            await self._partition.disarm(user_code=code or "")
+            if accepted_without_code:
+                # The library re-checks the code (audit C1) and refused the empty one
+                # live (2026-12-12); this call was accepted above, so it skips that check.
+                await self._partition.disarm(user_code="", skip_user_code=True)
+            else:
+                await self._partition.disarm(user_code=code or "")
         except QolsysUserCodeError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

@@ -19,7 +19,7 @@ from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigFlow,
     ConfigFlowResult,
-    OptionsFlowWithReload,
+    OptionsFlow,
 )
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL
 from homeassistant.core import callback
@@ -705,7 +705,7 @@ class QolsysPanelConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 # Options Flow Handler
-class QolsysPanelOptionsFlowHandler(OptionsFlowWithReload):
+class QolsysPanelOptionsFlowHandler(OptionsFlow):
     """Handle Qolsys Panel options."""
 
     async def async_step_init(
