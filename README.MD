@@ -123,7 +123,10 @@ With this method, **Home Assistant and the Qolsys Panel do not need to be on the
   the automation; a run of it that is refused logs a WARNING saying why. Anyone who
   can edit that automation can change when it disarms, so treat editing it like
   knowing the code. The option keeps the automation's id (its config id), so
-  renaming it is fine; an automation without an id can't be picked.
+  renaming it is fine; an automation without an id can't be picked. Anything that
+  automation calls (a script, `script.turn_on`, another automation) runs under the
+  same run's context, so it would be accepted too: keep the named automation free of
+  script calls and of any action but the disarm and its notifications.
 
 ### Where the codes live: `config/qolsys_panel/users.conf`
 

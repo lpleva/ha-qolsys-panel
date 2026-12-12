@@ -132,8 +132,8 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
         # The automation's entity id as found for the last accepted call (for the log).
         self._disarm_automation_entity_id: str | None = None
 
-    def _disarm_automation_run(self, context_id: str) -> tuple[str, Any] | None:
-        """(entity id, run) for the named automation's active run with this context id.
+    def _disarm_automation_run(self, context_id: str) -> tuple[str, Any, Any] | None:
+        """(entity id, automation entity, run) for the named automation's active run with this context id.
 
         None when the option is empty, the automation is gone, or no run of it in
         progress carries the context: a forged automation_triggered event, an ended
@@ -162,7 +162,7 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
         for run in runs:
             run_context = getattr(run, "_context", None)
             if run_context is not None and run_context.id == context_id:
-                return entity_id, run
+                return entity_id, automation, run
         return None
 
     def _may_disarm_without_code(self) -> bool:
@@ -189,7 +189,7 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
         found = self._disarm_automation_run(context.id)
         if found is None:
             return False
-        entity_id, run = found
+        entity_id, automation, run = found
 
         try:
             trigger = run._variables["trigger"]  # noqa: SLF001
@@ -200,11 +200,7 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
         to_state = trigger.get("to_state")
         from_state = trigger.get("from_state")
         trigger_entity = trigger.get("entity_id")
-        last_triggered = getattr(
-            getattr(self.hass.data[AUTOMATION_DOMAIN].get_entity(entity_id), "action_script", None),
-            "last_triggered",
-            None,
-        )
+        last_triggered = getattr(automation.action_script, "last_triggered", None)
         automation_state = self.hass.states.get(entity_id)
         refusal: str | None = None
         if trigger.get("platform") != "state":
