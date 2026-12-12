@@ -1,5 +1,16 @@
 ## Unreleased
 
+- **The automatic disarm now reaches the panel (live test 2026-12-12).** The vendored
+  library re-checks the user code (audit C1) and refused the accepted codeless disarm
+  with "That user code is not valid". The entity now tells it to skip that check only
+  after its own check accepted the named automation's run (`skip_user_code`); a disarm
+  with a code keeps the library check. **An automatic disarm shows on the panel as
+  user 1**, the id the library sends when no code is checked. The accept line ("Disarmed
+  without a code for ...") logs at WARNING so it shows at the default log level; every
+  refusal of a codeless disarm while the option is set logs a WARNING with the context
+  ids, the automation found and its active runs. The option now takes effect without a
+  reload (an update listener; the options form no longer reloads by itself), and any
+  other option change still reloads the entry.
 - **One named automation may disarm from armed Home without a code.** A new
   option on the Configure page, *Automation that may disarm without a code*
   (`option_disarm_automation`, an entity selector limited to automations, one,

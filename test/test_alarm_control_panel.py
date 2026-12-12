@@ -1589,3 +1589,50 @@ async def test_another_option_change_still_reloads(
 
     assert panel_controller.run_forever.await_count == 2
 
+
+
+
+async def test_clearing_the_option_without_a_reload_refuses_the_next_codeless_disarm(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+    freezer,
+) -> None:
+    """The option cleared after setup (no reload): the rule's next run is refused."""
+    await _setup(hass, mock_config_entry)
+    options = {
+        k: v
+        for k, v in mock_config_entry.options.items()
+        if k not in (OPTION_DISARM_AUTOMATION, OPTION_DISARM_AUTOMATION_ID)
+    }
+    hass.config_entries.async_update_entry(mock_config_entry, options=options)
+    await _settle()
+
+    assert panel_controller.run_forever.await_count == 1
+    await _unlock(hass)
+    await _advance(hass, freezer, 15)
+    _disarms(panel_controller).assert_not_awaited()
+
+
+async def test_the_option_reaches_the_entity_even_when_a_reload_follows(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    panel_controller: MagicMock,
+) -> None:
+    """Review nit 1: another option changed with it, so a reload is scheduled; the entity
+    still gets the new automation id first."""
+    alarm = await _setup(hass, mock_config_entry, option=None)
+    entity = hass.data["alarm_control_panel"].get_entity(alarm)
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        hass.config_entries.async_update_entry(
+            mock_config_entry,
+            options={
+                **mock_config_entry.options,
+                OPTION_DISARM_CODE: False,
+                OPTION_DISARM_AUTOMATION: AUTOMATION,
+                OPTION_DISARM_AUTOMATION_ID: RULE_ID,
+            },
+        )
+        await _settle()
+    reload.assert_called_once_with(mock_config_entry.entry_id)
+    assert entity._disarm_automation_id == RULE_ID

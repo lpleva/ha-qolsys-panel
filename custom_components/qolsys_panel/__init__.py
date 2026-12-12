@@ -420,15 +420,17 @@ async def _async_options_updated(
     """Apply a disarm-automation change in place; reload for any other option."""
     setup_options = hass.data.get(f"{DOMAIN}_setup_options", {})
     before = setup_options.get(entry.entry_id, {})
-    if _without_live_options(before) != _without_live_options(dict(entry.options)):
-        hass.config_entries.async_schedule_reload(entry.entry_id)
-        return
-    setup_options[entry.entry_id] = dict(entry.options)
+    # The entity gets the disarm-automation option first, also when a reload follows
+    # (review nit: until the reload finishes, the old id must not stay in force).
     async_dispatcher_send(
         hass,
         SIGNAL_DISARM_AUTOMATION.format(entry.entry_id),
         entry.options.get(OPTION_DISARM_AUTOMATION_ID) or None,
     )
+    if _without_live_options(before) != _without_live_options(dict(entry.options)):
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+        return
+    setup_options[entry.entry_id] = dict(entry.options)
 
 
 async def async_unload_entry(
