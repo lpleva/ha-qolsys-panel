@@ -11,21 +11,25 @@
   disarm code required (the default since audit C1), `async_alarm_disarm`
   with no code now skips the code check only when all of these hold: the
   entity's context is the call's own (set within the last 2 s) and is the
-  context of a run of the named automation, as announced by its
-  `automation_triggered` event; that event carried a trigger description (a
-  run from the Run button or the `automation.trigger` action has none, and
-  skips the automation's conditions, so it is refused); the run started no more
-  than 120 s ago (my call: the rule runs about 25 s plus the panel's answers);
-  the automation exists and reads on; and the partition's system status is
+  context of a run of the named automation that is in progress now, looked up
+  in the automation component at disarm time (review B1: an
+  `automation_triggered` event can be fired by any script, so no event is
+  trusted); that run's trigger is a state trigger on a `lock.` entity going to
+  `unlocked` (a run from the Run button or the `automation.trigger` action has
+  none, and skips the automation's conditions, so it is refused); the
+  automation last triggered no more than 120 s ago (my call: the rule runs
+  about 25 s plus the panel's answers); the automation exists and reads on; and the partition's system status is
   `ARM-STAY` with no alarm, or an entry delay (`Delay`) under `ARM-STAY`.
   Everything else gets the existing `user_code_required` error: the
   dashboard, the app, an API call, another automation, armed Away or Night,
   an exit delay, a triggered or unknown state, an entry delay under Away. The
-  key is the run's context from its `automation_triggered` event rather than
-  the automation's current state context (the spec's first idea), because a
-  retry about 12 s into the run comes after Home Assistant has stopped
-  stamping that context on the automation's state, and the event also tells a
-  triggered run from a Run-button run. An accepted disarm logs one INFO line,
+  automation is kept by its registry unique id (its config id, stored by the
+  options form as `option_disarm_automation_id`), so a rename keeps it and
+  another automation given its entity id is not it; an automation with no id
+  cannot be picked. The check reads private Home Assistant internals (the
+  automation entity's `action_script._runs`, each run's `_context` and
+  `_variables["trigger"]`); a test pins their shape so a Core change fails the
+  tests, and if they are gone the check refuses and logs a warning. An accepted disarm logs one INFO line,
   "Disarmed without a code for <automation>"; a run of the named automation
   refused for another reason logs a WARNING with the reason. No code, hash or
   user id is logged. A disarm that carries a code takes the existing path
@@ -47,7 +51,9 @@
   past 120 s; a coded disarm unchanged (right code disarms, wrong refused);
   `code_format` unchanged; arming unchanged; the one INFO line with no code;
   the options form offers the selector, saves and clears it; an upgrade
-  leaves it empty; label and help text in English, en and fr-CA (English
+  leaves it empty; a forged `automation_triggered` event from a script
+  refused; an ended run's context refused; an impostor automation at the
+  rule's entity id refused; the rule renamed still accepted; label and help text in English, en and fr-CA (English
   text).
 
 - **Ready for Home Assistant 2026.12's DeviceInfo deprecation.** Our version

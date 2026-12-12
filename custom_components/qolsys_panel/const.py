@@ -18,6 +18,10 @@ OPTION_DISARM_CODE = "option_disarm_code"
 # delay from Stay), only from a run its own trigger started (fork, 2026-12-12, for
 # the morning auto-disarm). Empty by default and after an upgrade.
 OPTION_DISARM_AUTOMATION = "option_disarm_automation"
+# Its registry unique id (the automation's config id), stored by the options flow:
+# what the alarm checks, so a rename keeps it and an impostor at the old entity id
+# does not get it (review B1).
+OPTION_DISARM_AUTOMATION_ID = "option_disarm_automation_id"
 
 SERVICE_TRIGGER_POLICE = "trigger_police"
 SERVICE_TRIGGER_AUXILLIARY = "trigger_auxilliary"

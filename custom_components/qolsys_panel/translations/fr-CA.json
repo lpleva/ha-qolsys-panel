@@ -64,6 +64,9 @@
     }
   },
   "options": {
+    "error": {
+      "disarm_automation_has_no_id": "That automation has no id, so the alarm cannot tell it apart from another one. Give it an id (any automation made in the editor has one) and pick it again."
+    },
     "step": {
       "init": {
         "title": "Panneau Qolsys - Options",

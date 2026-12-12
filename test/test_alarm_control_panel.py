@@ -873,7 +873,9 @@ async def test_disarm_without_code_refused_when_named_automation_is_missing(
     freezer,
 ) -> None:
     """Edge case 12: the option names an automation that was renamed or deleted."""
-    await _setup(hass, mock_config_entry, option="automation.renamed_away")
+    await _setup(
+        hass, mock_config_entry, option="automation.renamed_away", option_id="renamed_away"
+    )
 
     await _unlock(hass)
     await _advance(hass, freezer, 15)
@@ -1223,7 +1225,7 @@ async def test_disarm_without_code_refused_from_a_run_that_has_ended(
 
     await _unlock(hass)
     await _advance(hass, freezer, 15)  # the run's two disarms and both waits are over
-    assert _disarms(panel_controller).await_count == 1
+    assert _disarms(panel_controller).await_count == 2
     assert hass.states.get(AUTOMATION).attributes["current"] == 0
     (context,) = contexts
 
@@ -1235,7 +1237,7 @@ async def test_disarm_without_code_refused_from_a_run_that_has_ended(
             blocking=True,
             context=context,
         )
-    assert _disarms(panel_controller).await_count == 1
+    assert _disarms(panel_controller).await_count == 2
 
 
 async def test_disarm_without_code_keys_on_the_unique_id_not_the_entity_id(

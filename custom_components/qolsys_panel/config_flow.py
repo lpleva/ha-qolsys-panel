@@ -24,6 +24,7 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import AbortFlow
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
     EntitySelector,
@@ -47,6 +48,7 @@ from .const import (
     DOMAIN,
     OPTION_ARM_CODE,
     OPTION_DISARM_AUTOMATION,
+    OPTION_DISARM_AUTOMATION_ID,
     OPTION_DISARM_CODE,
     OPTION_MOTION_SENSOR_DELAY,
     OPTION_MOTION_SENSOR_DELAY_ENABLED,
@@ -710,10 +712,34 @@ class QolsysPanelOptionsFlowHandler(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Manage the options."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            data = dict(user_input)
+            data.pop(OPTION_DISARM_AUTOMATION_ID, None)
+            chosen = data.get(OPTION_DISARM_AUTOMATION)
+            if not chosen:
+                data.pop(OPTION_DISARM_AUTOMATION, None)
+                return self.async_create_entry(data=data)
+            # The alarm checks the automation by its registry unique id (its
+            # config id), so a rename keeps it and another automation given its
+            # entity id is not it (review B1). One with no id cannot be named.
+            entry = er.async_get(self.hass).async_get(chosen)
+            if entry is None or entry.platform != "automation" or not entry.unique_id:
+                errors[OPTION_DISARM_AUTOMATION] = "disarm_automation_has_no_id"
+            else:
+                data[OPTION_DISARM_AUTOMATION_ID] = entry.unique_id
+                return self.async_create_entry(data=data)
 
-        options = self.config_entry.options
+        options = user_input or self.config_entry.options
+        # Show the rule under its current entity id, found from the stored unique id.
+        current_automation = options.get(OPTION_DISARM_AUTOMATION)
+        if stored_id := self.config_entry.options.get(OPTION_DISARM_AUTOMATION_ID):
+            current_automation = (
+                er.async_get(self.hass).async_get_entity_id(
+                    "automation", "automation", stored_id
+                )
+                or current_automation
+            )
 
         data_schema = vol.Schema(
             {
@@ -731,9 +757,7 @@ class QolsysPanelOptionsFlowHandler(OptionsFlowWithReload):
                 # so clearing the field turns the feature off.
                 vol.Optional(
                     OPTION_DISARM_AUTOMATION,
-                    description={
-                        "suggested_value": options.get(OPTION_DISARM_AUTOMATION)
-                    },
+                    description={"suggested_value": current_automation},
                 ): EntitySelector(
                     EntitySelectorConfig(domain="automation", multiple=False)
                 ),
@@ -779,4 +803,5 @@ class QolsysPanelOptionsFlowHandler(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="init",
             data_schema=data_schema,
+            errors=errors,
         )
