@@ -111,16 +111,19 @@ With this method, **Home Assistant and the Qolsys Panel do not need to be on the
   **Configure** page can name one automation that may disarm without a code (this
   fork added it for a morning rule: a door unlocked from inside turns the alarm off).
   A disarm with no code is accepted only when all of these hold: the call comes from
-  a run of that automation that its own trigger started, within 2 minutes of the
-  start (a run from the **Run** button or the `automation.trigger` action skips the
-  automation's conditions, so it is refused); the automation is on; and the alarm is
+  a run of that automation that is in progress now (checked in Home Assistant's
+  automation component, not from any event a script could fake), that a lock going
+  to unlocked started, within 2 minutes of the start (a run from the **Run** button or
+  the `automation.trigger` action skips the automation's conditions, so it is
+  refused); the automation is on; and the alarm is
   armed Home, or in an entry delay while it is still armed Home. Armed Away, armed
   Night, an exit delay or a triggered alarm: refused. Every other disarm (the
   dashboard, the app, a script, an API call, any other automation) still needs a
   code, and the keypad still shows. Each accepted disarm logs one INFO line naming
   the automation; a run of it that is refused logs a WARNING saying why. Anyone who
   can edit that automation can change when it disarms, so treat editing it like
-  knowing the code.
+  knowing the code. The option keeps the automation's id (its config id), so
+  renaming it is fine; an automation without an id can't be picked.
 
 ### Where the codes live: `config/qolsys_panel/users.conf`
 
