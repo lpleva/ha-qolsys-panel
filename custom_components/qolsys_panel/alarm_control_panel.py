@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelEntity,
@@ -11,11 +12,12 @@ from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelState,
     CodeFormat,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.const import ATTR_ENTITY_ID, STATE_ON
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, OPTION_DISARM_AUTOMATION
 from .entity import QolsysPartitionEntity
 from .types import QolsysPanelConfigEntry
 from .vendor.qolsys_controller import qolsys_controller
@@ -43,6 +45,26 @@ ACTION_WORDS = {
 
 PARALLEL_UPDATES = 0
 
+# The automation component's run announcement: fired once each time a run of an
+# automation actually starts (not for a run that mode: single drops), under the
+# run's own context, which every service call of that run carries. "source" is
+# the trigger's description; a run started by the Run button or the
+# automation.trigger action has none. Named here rather than imported so the
+# integration does not load the automation component.
+EVENT_AUTOMATION_TRIGGERED = "automation_triggered"
+ATTR_SOURCE = "source"
+
+# How long after it started a run of the named automation may still disarm
+# without a code (my call, 2026-12-12). The morning rule's run lasts about 25 s
+# (a 2 s pause, a disarm, a 10 s wait, one retry, a 10 s wait) plus however long
+# the panel takes to answer each disarm.
+NO_CODE_RUN_WINDOW_SECONDS = 120
+
+# How fresh the entity's context must be to count as the call's own. Home
+# Assistant sets it from the service call just before it calls the method, so a
+# real call is well inside this; an older one belongs to an earlier call.
+CALL_CONTEXT_MAX_AGE_SECONDS = 2
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -59,12 +81,15 @@ async def async_setup_entry(
 
     entities: list[AlarmControlPanelEntity] = []
 
+    disarm_automation = config_entry.options.get(OPTION_DISARM_AUTOMATION) or None
+
     for partition in QolsysPanel.state.partitions:
         entities.append(
             PartitionAlarmControlPanel(
                 QolsysPanel,
                 partition.id,
                 unique_id,
+                disarm_automation,
             )
         )
 
@@ -83,10 +108,93 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
     )
 
     def __init__(
-        self, QolsysPanel: qolsys_controller, partition_id: str, unique_id: str
+        self,
+        QolsysPanel: qolsys_controller,
+        partition_id: str,
+        unique_id: str,
+        disarm_automation: str | None = None,
     ) -> None:
         super().__init__(QolsysPanel, partition_id, unique_id)
         self._attr_unique_id = self._partition_unique_id
+        # The one automation that may disarm without a code (the integration
+        # option; empty by default, so nothing changes until it is set).
+        self._disarm_automation = disarm_automation or None
+        # Runs of that automation seen starting: run context id -> (when it
+        # started, whether its trigger started it). Pruned to the window.
+        self._disarm_automation_runs: dict[str, tuple[float, bool]] = {}
+
+    async def async_added_to_hass(self) -> None:
+        """Observe the partition, and the named automation's runs when one is set."""
+        await super().async_added_to_hass()
+        if self._disarm_automation is not None:
+            self.async_on_remove(
+                self.hass.bus.async_listen(
+                    EVENT_AUTOMATION_TRIGGERED, self._async_automation_triggered
+                )
+            )
+
+    @callback
+    def _async_automation_triggered(self, event: Event) -> None:
+        """Remember a run of the named automation by its context id."""
+        if event.data.get(ATTR_ENTITY_ID) != self._disarm_automation:
+            return
+        started = event.time_fired_timestamp
+        self._disarm_automation_runs = {
+            context_id: run
+            for context_id, run in self._disarm_automation_runs.items()
+            if started - run[0] <= NO_CODE_RUN_WINDOW_SECONDS
+        }
+        self._disarm_automation_runs[event.context.id] = (
+            started,
+            bool(event.data.get(ATTR_SOURCE)),
+        )
+
+    def _may_disarm_without_code(self) -> bool:
+        """Whether this disarm call is the named automation's, and may skip the code.
+
+        Accepted only when every one of these holds: the call carries the
+        context of a run of the named automation that its own trigger started
+        (not the Run button or automation.trigger, which skip the rule's checks)
+        no more than NO_CODE_RUN_WINDOW_SECONDS ago; that automation exists and
+        is on; and the partition is armed Stay, or in an entry delay while its
+        system status is still Arm Stay. A call from anywhere else (the
+        dashboard, the app, an API call, another automation) is not a run of
+        the named automation and is refused silently, exactly as before; a run
+        of it that fails a later check is refused with a warning naming why.
+        No code is involved, so none can be logged.
+        """
+        automation = self._disarm_automation
+        context = self._context
+        context_set = self._context_set
+        if automation is None or context is None or context_set is None:
+            return False
+        if time.time() - context_set > CALL_CONTEXT_MAX_AGE_SECONDS:
+            return False
+        run = self._disarm_automation_runs.get(context.id)
+        if run is None:
+            return False
+
+        started, by_trigger = run
+        automation_state = self.hass.states.get(automation)
+        refusal: str | None = None
+        if not by_trigger:
+            refusal = "the run was started by hand (Run or automation.trigger), not by its trigger"
+        elif time.time() - started > NO_CODE_RUN_WINDOW_SECONDS:
+            refusal = f"the run started more than {NO_CODE_RUN_WINDOW_SECONDS} s ago"
+        elif automation_state is None or automation_state.state != STATE_ON:
+            refusal = "the automation is off"
+        elif not (
+            self._partition.system_status == PartitionSystemStatus.ARM_STAY
+            and self._partition.alarm_state
+            in (PartitionAlarmState.NONE, PartitionAlarmState.DELAY)
+        ):
+            refusal = "the alarm is not armed Home or in an entry delay from armed Home"
+        if refusal is not None:
+            _LOGGER.warning(
+                "Refused a disarm without a code for %s: %s", automation, refusal
+            )
+            return False
+        return True
 
     @property
     def _next_action_is_arm(self) -> bool:
@@ -175,7 +283,12 @@ class PartitionAlarmControlPanel(QolsysPartitionEntity, AlarmControlPanelEntity)
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Disarm this panel."""
         if self.QolsysPanel.settings.check_user_code_on_disarm:
-            await self._validate_user_code(code, "DISARM")
+            if not code and self._may_disarm_without_code():
+                _LOGGER.info(
+                    "Disarmed without a code for %s", self._disarm_automation
+                )
+            else:
+                await self._validate_user_code(code, "DISARM")
 
         try:
             await self._partition.disarm(user_code=code or "")

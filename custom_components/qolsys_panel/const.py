@@ -14,6 +14,10 @@ OPTION_TRIGGER_FIRE = "option_trigger_fire"
 OPTION_PEEK_IN_PICTURE = "option_peek_in_picture"
 OPTION_ARM_CODE = "option_arm_code"
 OPTION_DISARM_CODE = "option_disarm_code"
+# One automation that may disarm without a code, only from armed Stay (or an entry
+# delay from Stay), only from a run its own trigger started (fork, 2026-12-12, for
+# the morning auto-disarm). Empty by default and after an upgrade.
+OPTION_DISARM_AUTOMATION = "option_disarm_automation"
 
 SERVICE_TRIGGER_POLICE = "trigger_police"
 SERVICE_TRIGGER_AUXILLIARY = "trigger_auxilliary"

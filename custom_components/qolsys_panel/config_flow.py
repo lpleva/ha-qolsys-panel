@@ -25,7 +25,11 @@ from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.selector import selector
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    selector,
+)
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 from .const import (
@@ -42,6 +46,7 @@ from .const import (
     DEFAULT_TRIGGER_POLICE,
     DOMAIN,
     OPTION_ARM_CODE,
+    OPTION_DISARM_AUTOMATION,
     OPTION_DISARM_CODE,
     OPTION_MOTION_SENSOR_DELAY,
     OPTION_MOTION_SENSOR_DELAY_ENABLED,
@@ -722,6 +727,16 @@ class QolsysPanelOptionsFlowHandler(OptionsFlowWithReload):
                         OPTION_DISARM_CODE, DEFAULT_DISARM_CODE_REQUIRED
                     ),
                 ): bool,
+                # Optional with no default: left empty, the key is not saved,
+                # so clearing the field turns the feature off.
+                vol.Optional(
+                    OPTION_DISARM_AUTOMATION,
+                    description={
+                        "suggested_value": options.get(OPTION_DISARM_AUTOMATION)
+                    },
+                ): EntitySelector(
+                    EntitySelectorConfig(domain="automation", multiple=False)
+                ),
                 vol.Required(
                     OPTION_TRIGGER_POLICE,
                     default=options.get(OPTION_TRIGGER_POLICE, DEFAULT_TRIGGER_POLICE),

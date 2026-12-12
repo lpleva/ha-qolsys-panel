@@ -1143,7 +1143,10 @@ async def test_no_code_disarm_logs_automation_not_code(
         (logging.INFO, f"Disarmed without a code for {AUTOMATION}")
     ]
     for record in caplog.records:
-        message = record.getMessage()
-        assert "482913" not in message
+        assert "482913" not in record.getMessage()
+    for record in ours:
+        message = record.getMessage().lower()
         assert "user_id" not in message
-        assert "pbkdf2" not in message.lower()
+        assert "user id" not in message
+        assert "pbkdf2" not in message
+        assert "hash" not in message

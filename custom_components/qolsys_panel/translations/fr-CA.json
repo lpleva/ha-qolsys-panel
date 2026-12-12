@@ -70,12 +70,16 @@
         "data": {
           "option_arm_code": "Code utilisateur requis pour armer",
           "option_disarm_code": "Code utilisateur requis pour désarmer",
+          "option_disarm_automation": "Automation that may disarm without a code",
           "option_trigger_police": "Activer le déclenchement de l'alarme policière",
           "option_trigger_auxilliary": "Activer le déclenchement de l'alarme auxiliaire",
           "option_trigger_fire": "Activer le déclenchement de l'alarme incendie",
           "option_peek_in_picture": "Activer l'image d'aperçu (Peek In)",
           "option_motion_sensor_delay_enabled": "Activer le délai des détecteurs de mouvement",
           "option_motion_sensor_delay": "Délai des détecteurs de mouvement (secondes)"
+        },
+        "data_description": {
+          "option_disarm_automation": "Leave empty unless one automation should turn the alarm off without a code. Only a run started by that automation's own trigger counts (not Run or automation.trigger), only while the alarm is armed Home or in an entry delay from armed Home, and only while the automation is on. Every other disarm still needs a user code."
         }
       }
     }
