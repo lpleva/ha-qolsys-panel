@@ -64,12 +64,17 @@ def test_an_unknown_group_still_reports(caplog) -> None:
 # the panel actually files those detectors under.
 
 SAFETY_BY_GROUP: dict[ZoneSensorGroup, bool] = {
-    # Upstream's six.
-    ZoneSensorGroup.DELAYED_REPORTING_SAFETY_SENSOR: True,
-    ZoneSensorGroup.DELAYER_REPORTING_SAFETY: True,  # same string as the line above
-    ZoneSensorGroup.SAFETY_MOTION: True,
-    ZoneSensorGroup.LOCAL_SAFETY_SENSOR: True,
-    ZoneSensorGroup.REPORTING_SAFETY_SENSOR: True,
+    # Upstream's six, less the four it named "safety" that hold no life-safety
+    # detector: local, motion, reporting and delayed reporting safety are 24-hour
+    # or chime-only contact and motion groups (the house's window sensors, zones
+    # 21-32, are localsafety). An open one arms like any open door (Lukas,
+    # 2026-12-18); a smoke, CO or water detector in one still refuses by its type
+    # (SafetyZoneSensorType, test_vendor_window_zones_arm.py).
+    ZoneSensorGroup.DELAYED_REPORTING_SAFETY_SENSOR: False,
+    ZoneSensorGroup.DELAYER_REPORTING_SAFETY: False,  # same string as the line above
+    ZoneSensorGroup.SAFETY_MOTION: False,
+    ZoneSensorGroup.LOCAL_SAFETY_SENSOR: False,
+    ZoneSensorGroup.REPORTING_SAFETY_SENSOR: False,
     ZoneSensorGroup.WATER_NON_REPORTING: True,
     ZoneSensorGroup.HIGH_TEMPERATURE_NON_REPORTING: True,
     # Fork: smoke/heat detectors, CO detectors, reporting water sensors.

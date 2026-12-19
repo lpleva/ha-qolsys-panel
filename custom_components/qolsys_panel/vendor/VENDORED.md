@@ -263,6 +263,23 @@ Residual: a safety zone genuinely cannot be bypassed on these panels, so this
 is the behavior the code intended; if a specific panel disagrees the error names
 the zones, which is enough to tell.
 
+Fork change, 2026-12-18 (Lukas): which zones the guard counts is narrowed to
+life safety. Upstream's list also held `localsafety`, `safetymotion`,
+`reportingsafety` and `delayedreportingsafety`, the panel's chime-only and
+24-hour contact and motion groups; the house's PG9303 window sensors (zones
+21-32) are `localsafety`, so an open window refused every arm from Home
+Assistant ("Could not arm away, these safety zones are not clear: Master
+Bedroom Bathroom (open)") while the panel itself, with Auto Bypass on, arms over
+it. Chime-only window sensors are not life safety: those four groups left
+`SafetyZoneSensorGroup`, so an open window or door contact in one is bypassable
+like any other (it goes out in `bypass_zoneid_set` and the panel skips it), and
+Home Assistant tells the phones after the fact (Leo's automation
+`notify_armed_with_window_open`). Smoke, heat, CO, water and high temperature
+still refuse: by group (`smoke_heat`, `co`, `WaterSensor`,
+`Water_Non_Reporting`, `High_Temp_Non_Reporting`) and, new, by detector type
+(`SafetyZoneSensorType`), so a detector filed under one of the four groups still
+counts. Tests: `test/test_vendor_window_zones_arm.py`.
+
 ### Residual: disarming from Home Assistant needs `users.conf` to exist
 
 Added after review (residual 9). The C1 default means a fresh install refuses
@@ -500,6 +517,13 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   `motion_sensor_delay_sec` (310 s by default) whatever the status was, so a
   lost or tampered motion zone is unavailable for about 5 minutes and then
   reads available and Idle. Upstream 1.13.3b3 behaves the same.
+- **Fork fix, 2026-12-18 (no upstream counterpart): `SafetyZoneSensorGroup`
+  loses `localsafety`, `safetymotion`, `reportingsafety` and
+  `delayedreportingsafety`; new `SafetyZoneSensorType`.** Chime-only window
+  sensors are not life safety (Lukas, 2026-12-18): an open window in one of those
+  groups now arms like any open contact, bypassed by the panel's Auto Bypass. A
+  smoke, heat, CO, water or high-temperature detector counts as safety by its
+  type whatever its group (`zone.py::is_safety`). Detail under L1 above.
 - **Fork fix, 2026-10-31 (no upstream counterpart): `SafetyZoneSensorGroup`
   gains `smoke_heat`, `co` and `WaterSensor`.** The L1 guard decides by that
   list, and upstream's six names did not include the groups the panel files

@@ -343,12 +343,21 @@ class ZoneSensorGroup(StrEnum):
 
 
 # The groups QolsysZone.is_safety() counts: never bypassable, and a tripped one
-# refuses to arm (commands/panel.py::arm, audit L1). The first six are upstream's
-# list. The last three are a fork addition (2026-10-31): the audit and the
-# README both say the guard covers "smoke, CO and water", but the groups the
-# panel actually puts smoke/heat detectors (smoke_heat), CO detectors (co) and
-# reporting water sensors (WaterSensor) in were missing, so a tripped one of
-# those landed in arm()'s unread open_zone_list and the arm command went out.
+# refuses to arm (commands/panel.py::arm, audit L1). The first two are what is
+# left of upstream's six; the last three are a fork addition (2026-10-31): the
+# audit and the README both say the guard covers "smoke, CO and water", but the
+# groups the panel actually puts smoke/heat detectors (smoke_heat), CO detectors
+# (co) and reporting water sensors (WaterSensor) in were missing, so a tripped one
+# of those landed in arm()'s unread open_zone_list and the arm command went out.
+# Removed by the fork (Lukas, 2026-12-18): upstream's localsafety, safetymotion,
+# reportingsafety and delayedreportingsafety. Those are the panel's 24-hour and
+# chime-only contact and motion groups, not life safety: the house's PG9303
+# window sensors (zones 21-32) are localsafety, which only chimes, and an open
+# window refused every arm. In them an open window or door contact is now
+# bypassable like any other (the panel's Auto Bypass skips it), and Home
+# Assistant tells the phones after the fact. A smoke, heat, CO, water or
+# high-temperature detector filed under one of them still counts as safety by
+# its type (SafetyZoneSensorType below).
 # Left out on purpose: freeze and Freeze_Non_Reporting, Temperature and
 # Temperature CMS (property and comfort monitoring, not life safety; the house's
 # freeze sensors are meant to trip in a cold snap, which is no reason to refuse
@@ -357,15 +366,25 @@ class ZoneSensorGroup(StrEnum):
 # (devices, not sensors), and every intrusion group (doors, motion, glass, shock,
 # tilt, tamperzone), which the panel bypasses or arms over as it always has.
 SafetyZoneSensorGroup: list[ZoneSensorGroup] = [
-    ZoneSensorGroup.DELAYER_REPORTING_SAFETY,
-    ZoneSensorGroup.SAFETY_MOTION,
-    ZoneSensorGroup.LOCAL_SAFETY_SENSOR,
-    ZoneSensorGroup.REPORTING_SAFETY_SENSOR,
     ZoneSensorGroup.WATER_NON_REPORTING,
     ZoneSensorGroup.HIGH_TEMPERATURE_NON_REPORTING,
     ZoneSensorGroup.SMOKE_HEAT,
     ZoneSensorGroup.CO,
     ZoneSensorGroup.WATER,
+]
+
+# Fork addition (2026-12-18): the detector types that count as safety zones
+# whatever group they are filed under, so taking the four 24-hour groups out of
+# SafetyZoneSensorGroup cannot let a tripped smoke, heat, CO, water or
+# high-temperature detector through the audit L1 guard (a test fixture here has
+# long filed a Smoke_M under reportingsafety).
+SafetyZoneSensorType: list[ZoneSensorType] = [
+    ZoneSensorType.SMOKE_M,
+    ZoneSensorType.SMOKE_DETECTOR,
+    ZoneSensorType.HEAT,
+    ZoneSensorType.CO_DETECTOR,
+    ZoneSensorType.WATER,
+    ZoneSensorType.HIGH_TEMPERATURE,
 ]
 
 

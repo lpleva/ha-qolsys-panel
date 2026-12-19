@@ -129,9 +129,12 @@ class PanelCommands:
 
         # Audit L1: a safety zone (smoke, CO, water) cannot be bypassed, so arming
         # with one open used to go ahead silently. Restored as a hard error; the
-        # integration surfaces it as "Zone bypass required". Which groups count
-        # is SafetyZoneSensorGroup in enum_qolsys.py (smoke_heat, co and
-        # WaterSensor were added to it 2026-10-31).
+        # integration surfaces it as "Zone bypass required". Which zones count is
+        # QolsysZone.is_safety(): SafetyZoneSensorGroup in enum_qolsys.py
+        # (smoke_heat, co and WaterSensor were added to it 2026-10-31; the four
+        # chime-only and 24-hour groups such as localsafety left it 2026-12-18,
+        # so an open window sensor in one is bypassed like any contact) or a
+        # detector type in SafetyZoneSensorType.
         if open_safety_zones:
             LOGGER.warning("MQTT Panel Client - Cannot arm: open safety zones: %s", open_safety_zones)
             raise QolsysZoneBypassError(open_safety_zones)

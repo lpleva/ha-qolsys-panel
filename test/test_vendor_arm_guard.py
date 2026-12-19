@@ -156,7 +156,8 @@ def _real_zone(*, zone_id: str, sensortype: str, sensorgroup: str, status: str) 
 
 
 def _smoke(status: str) -> QolsysZone:
-    """A reporting smoke detector; 'reportingsafety' is in SafetyZoneSensorGroup."""
+    """A smoke detector filed under reportingsafety: a safety zone by its type (SafetyZoneSensorType),
+    since reportingsafety left SafetyZoneSensorGroup (2026-12-18)."""
     return _real_zone(zone_id="7", sensortype="Smoke_M", sensorgroup="reportingsafety", status=status)
 
 

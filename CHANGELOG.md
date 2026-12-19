@@ -1,5 +1,29 @@
 ## Unreleased
 
+- **An open window no longer stops arming; smoke, CO and water still do (Lukas,
+  2026-12-18).** Arming from Home Assistant refused with "these safety zones are
+  not clear: Master Bedroom Bathroom (open)" because the house's window sensors
+  (zones 21-32, PG9303) sit in the panel's chime-only *Local Safety Sensor* group
+  (`localsafety`), which upstream's `SafetyZoneSensorGroup` counted as a safety
+  zone. Chime-only window sensors are not life safety, so `localsafety`,
+  `safetymotion`, `reportingsafety` and `delayedreportingsafety` left that list:
+  an open window or door contact in one is bypassable like any other contact and
+  goes out in the arm command's bypass set, so the panel's Auto Bypass skips it
+  (the panel's own screen already armed over it); an open motion sensor in
+  `safetymotion` arms with the existing "zones not ready" warning. Smoke/heat,
+  CO, water and high-temperature zones still refuse exactly as before, by group
+  and now also by detector type (new `SafetyZoneSensorType`: `Smoke_M`,
+  `SmokeDetector`, `Heat`, `CODetector`, `Water`, `High Temperature`), so a
+  detector filed under one of the four groups still refuses. With a smoke
+  detector and a window open together, the refusal names only the smoke
+  detector. **What this changes in the house:** arming Home, Away or Night with a
+  window open (the dashboard, the app, the 10 PM rule, vacation mode) arms and
+  skips that window; Leo's automation "Tell us when the alarm arms with a window
+  open" pushes both phones after the fact. Tests:
+  `test/test_vendor_window_zones_arm.py` (every mode, each of the four groups,
+  two windows, safetymotion, Auto Bypass off, hard plus soft, detector types in a
+  chime group); `test_vendor_zone_sensor_groups.py` flips the four rows.
+
 - **The automatic disarm now reaches the panel (live test 2026-12-12).** The vendored
   library re-checks the user code (audit C1) and refused the accepted codeless disarm
   with "That user code is not valid". The entity now tells it to skip that check only

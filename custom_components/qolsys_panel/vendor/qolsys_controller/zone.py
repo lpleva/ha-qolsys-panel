@@ -11,6 +11,7 @@ from .enum_qolsys import (
     OnZoneStatus,
     QolsysNotification,
     SafetyZoneSensorGroup,
+    SafetyZoneSensorType,
     ZoneSensorGroup,
     ZoneSensorType,
     ZoneStatus,
@@ -132,7 +133,9 @@ class QolsysZone(QolsysObservable):
         return self.sensortype in BypassCapableZoneSensorType
 
     def is_safety(self) -> bool:
-        return self.sensorgroup in SafetyZoneSensorGroup
+        # Fork (2026-12-18): a life-safety detector type counts whatever its group,
+        # since the four 24-hour groups left SafetyZoneSensorGroup (enum_qolsys.py).
+        return self.sensorgroup in SafetyZoneSensorGroup or self.sensortype in SafetyZoneSensorType
 
     # Fork addition, our own version of upstream library 1.12.6 (integration
     # 687ab08). Both read the status sets in enum_qolsys.py; neither touches
