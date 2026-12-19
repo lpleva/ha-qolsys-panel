@@ -530,7 +530,8 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   `SYSTEM_STATUS` or `ALARM_STATE` in the update and insert paths, and an
   unknown alarm type, `ALARM_STATE` or `QUICK_EXIT_STATE` in
   `get_partitions_from_db`, used to raise; each now goes through one helper,
-  `_known_or()`, which logs an ERROR with the field and the value only and
+  `enum_qolsys.py::known_or()` (also used by the partition constructor),
+  which logs an ERROR with the partition id, the field and the value only and
   falls back (alarm type to `EMPTY`, which `append_alarm_type` reads as
   Police Emergency, the same as the insert path already did; the rest to
   `UNKNOWN`). Our improvement over upstream: an unknown `SYSTEM_STATUS` in the
@@ -549,7 +550,10 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   and the handler's reads have no timeout, so a panel that connected and went
   silent mid-pairing could hold `stop()` (pairing timeout, config flow cancel)
   forever. A connection `stop()` closed now logs one DEBUG line instead of a
-  "Pairing failed" traceback. The one-peer rule, the expected-address check
+  "Pairing failed" traceback, and keeps an error already recorded (the pairing
+  timeout's) instead of replacing it with the cut-short read; with none, it
+  records "Pairing stopped before the panel completed the exchange", so
+  `wait_until_paired()` never reads a shutdown as paired. The one-peer rule, the expected-address check
   and which panel is accepted are unchanged (audit H1). Tests in
   `test/test_vendor_pairing_server.py`: a silent TLS client on loopback,
   `stop()` back within 5 s, no ERROR or traceback, the writer cleared.
