@@ -1671,7 +1671,9 @@
       "reason": "Manifest pin bump to qolsys-controller 1.13.4, a library this fork vendors, so the pin itself is not taken (our manifest has no qolsys-controller requirement). The library delta (1.13.3 to 1.13.4, read from the PyPI sdists) brings a crash fix our vendored copy still needs: QolsysPartition.__init__ calls append_alarm_type() before _quick_exit_state, _quick_exit_delay and _quick_exit_start_time exist, so a partition loaded with an alarm in progress (connect or reconnect during an active alarm) calls notify -> to_dict_event -> self.quick_exit_state and raises AttributeError, stopping the controller exactly while the alarm sounds; our vendor/qolsys_controller/partition.py has the same ordering. Also taken: panel.py's unguarded PartitionSystemStatus(new_value) and PartitionAlarmState(new_value) in the update and insert paths (our lines ~557, 585, 842, 861) and the partition load at ~1145-1149 (PartitionAlarmType, ALARM_STATE, QUICK_EXIT_STATE) fall back to UNKNOWN/EMPTY with an error log instead of raising on a value the enum lacks. Read-only alarm state reporting; nothing sent to the panel changes. Not taken: the library's cryptography upper-bound bump (we pin cryptography ourselves in manifest.json).",
       "implemented_in": [
         "313268680a078f218c7ca01401572ea2e2301ed0",
-        "b0e0c8431d13934de66616a193aac1a3f4edf632"
+        "316a56d715c9ad66c952317e65d2eadaa45f3f1f",
+        "b0e0c8431d13934de66616a193aac1a3f4edf632",
+        "bf95977e18f2d4077d7f8ba8780cf2bb5ae5245d"
       ],
       "triaged": "2026-12-19",
       "source": "triage"
