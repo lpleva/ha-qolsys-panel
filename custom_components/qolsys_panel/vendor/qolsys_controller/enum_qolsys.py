@@ -93,22 +93,6 @@ class PartitionSystemStatus(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
-
-def known_or[E: Enum](enum_type: type[E], value: str, fallback: E, field: str, partition_id: str) -> E:
-    """The panel's value as enum_type, or fallback with an error when it is new to us.
-
-    A value the library has never seen (new firmware) used to raise out of the
-    message handler, the partition load or the partition constructor (upstream
-    1.13.4 / 1.14.0). Only the partition id, the field name and the value are
-    logged.
-    """
-    try:
-        return enum_type(value)
-    except ValueError:
-        LOGGER.error("Partition%s - unknown %s from the panel: %s", partition_id, field, value)
-        return fallback
-
-
 class PartitionArmingType(StrEnum):
     ARM_STAY = "ui_armstay"
     ARM_AWAY = "ui_armaway"
@@ -599,3 +583,18 @@ def map_to_zwave_meter_scale(
     if dict_scale is not None:
         return dict_scale.get(meter_scale, 0)
     return 0
+
+
+def known_or[E: Enum](enum_type: type[E], value: str, fallback: E, field: str, partition_id: str) -> E:
+    """The panel's value as enum_type, or fallback with an error when it is new to us.
+
+    A value the library has never seen (new firmware) used to raise out of the
+    message handler, the partition load or the partition constructor (upstream
+    1.13.4 / 1.14.0). Only the partition id, the field name and the value are
+    logged.
+    """
+    try:
+        return enum_type(value)
+    except ValueError:
+        LOGGER.error("Partition%s - unknown %s from the panel: %s", partition_id, field, value)
+        return fallback
