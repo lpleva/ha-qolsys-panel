@@ -1692,9 +1692,12 @@
       "date": "2026-12-17",
       "subject": "fix: bump qolsys-controller to 1.14.0",
       "bucket": "implement",
-      "status": "pending",
+      "status": "implemented",
       "reason": "Manifest pin bump to qolsys-controller 1.14.0 (vendored, pin not taken); library delta 1.13.4 to 1.14.0 read in full and split. Implement: pairing_server.stop() aborts the transport of a connected pairing client before cancelling serve_forever(); since Python 3.12 cancelling serve_forever waits for open connections, and our handler's readexactly/readuntil have no per-read timeout, so a panel that stalls mid-pairing leaves stop() (pairing timeout, config flow cancel) hanging; our stop() has the same gap. Decline: Z-Wave shade (cover) support and the Z-Wave DEVICE_CLASSES table (no Z-Wave device is paired to the panel; revisit if one is added; a shade moving through the panel would be an ask), the IQ Hub (rk68_qls_cnt) panel type (hardware we don't have; an unknown type already falls back to UNKNOWN), upstream's new DEBUG logging of raw partial pairing bytes and certificate preamble (logs pairing data our audit keeps out of the log), the DEBUG lines naming users.conf's path and each user id, the library's cryptography bound bump, and a type annotation.",
-      "implemented_in": [],
+      "implemented_in": [
+        "b0e0c8431d13934de66616a193aac1a3f4edf632",
+        "cb2d6cd0da37c195ef8c6dff95a84663d1d514d8"
+      ],
       "triaged": "2026-12-19",
       "source": "triage"
     },
