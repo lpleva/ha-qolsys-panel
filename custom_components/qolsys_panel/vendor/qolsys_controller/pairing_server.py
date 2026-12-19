@@ -35,6 +35,9 @@ class QolsysPairingServer:
         self._pairing_port: int = 0
         self._closed = False
         self._client_active = False
+        # The connected panel's stream, so stop() can drop a panel that went
+        # silent mid-pairing (upstream 1.14.0).
+        self._client_writer: asyncio.StreamWriter | None = None
         # Audit H1: the first peer to connect owns the pairing window; a second
         # address is refused for the rest of it.
         self._peer_address: str | None = None
@@ -103,6 +106,14 @@ class QolsysPairingServer:
             return
 
         self._closed = True
+
+        # asyncio.Server.wait_closed() waits for every open connection, and the
+        # handler's reads have no timeout of their own, so a panel that
+        # connected and went silent would hold stop() forever. Drop it first;
+        # its handler sees _closed and logs at DEBUG (upstream 1.14.0).
+        if self._client_writer is not None:
+            LOGGER.debug("Pairing Server - Stopping: closing the open pairing connection")
+            self._client_writer.transport.abort()
 
         if self._server_task is not None:
             self._server_task.cancel()
@@ -287,6 +298,7 @@ class QolsysPairingServer:
         LOGGER.warning("Pairing Server - Pairing with %s - confirm this is your panel", peername)
 
         self._client_active = True
+        self._client_writer = writer
 
         received_panel_mac = False
         received_signed_client_certificate = False
@@ -391,7 +403,11 @@ class QolsysPairingServer:
             # Any other failure aborts pairing: record it as a QolsysConfigError so
             # wait_until_paired() re-raises it and the controller / config flow stops.
             # Not re-raised here
-            LOGGER.exception("Pairing Server - Pairing failed")
+            if self._closed:
+                # stop() dropped the connection: a shutdown, not a pairing failure.
+                LOGGER.debug("Pairing Server - Connection closed by stop()")
+            else:
+                LOGGER.exception("Pairing Server - Pairing failed")
             if isinstance(err, QolsysConfigError):
                 self._pairing_error = err
             elif isinstance(err, TimeoutError):
@@ -406,5 +422,6 @@ class QolsysPairingServer:
 
         finally:
             self._client_active = False
+            self._client_writer = None
             writer.close()
             await writer.wait_closed()

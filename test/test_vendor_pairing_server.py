@@ -1,8 +1,10 @@
 """Tests for the vendored pairing server (audit H1, L6 item 3)."""
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+import ssl
 import stat
 from unittest.mock import AsyncMock, MagicMock
 
@@ -230,3 +232,128 @@ async def test_a_certificate_for_another_key_never_reaches_disk(paired) -> None:
     assert isinstance(server._pairing_error, QolsysConfigError)
     assert not pki.secure_file_path.exists()
     assert not pki.qolsys_cer_file_path.exists()
+
+
+# Upstream 1.14.0 (2198cd2), written our way: a panel that connects and goes
+# silent mid-pairing no longer makes stop() hang (R5), and the connection stop()
+# closes is logged at DEBUG, not as a pairing failure (R6).
+
+
+@pytest.fixture
+async def tls_paired(tmp_path: Path) -> tuple[QolsysPairingServer, MagicMock, QolsysPKI]:
+    """Like paired, with a key OpenSSL will serve TLS with (2048 bits)."""
+    settings = MagicMock()
+    settings.pki_directory = tmp_path / "pki"
+    settings.mqtt_bridge_directory = tmp_path / "mqtt_bridge"
+    settings.pki_directory.mkdir()
+    settings.mqtt_bridge_directory.mkdir()
+    pki = QolsysPKI(settings)
+    assert await pki.create(PKI_ID, 2048) is True
+    return QolsysPairingServer(settings, pki), settings, pki
+
+
+async def _silent_panel(paired):
+    """Start the real TLS listener on loopback and connect a client that says nothing.
+
+    The tests that use it take socket_enabled: this is a real listener on 127.0.0.1,
+    the only way to reproduce asyncio.Server waiting on an open connection.
+    """
+    server, settings, _pki = paired
+    settings.plugin_ip = "127.0.0.1"
+    settings.panel_ip = ""
+    settings.pairing_timeout = 60
+    server._pairing_port = 0
+    await server._start_server()
+    port = server._server.sockets[0].getsockname()[1]
+
+    client_context = ssl.create_default_context()
+    client_context.check_hostname = False
+    client_context.verify_mode = ssl.CERT_NONE
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    # The TLS handshake by hand over the plain stream, so that afterwards the
+    # client reads nothing at all: a panel gone silent never answers the TLS
+    # close_notify that a graceful close() sends and then waits on (Python 3.14
+    # closes a server's clients that way when serve_forever is cancelled).
+    incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+    tls = client_context.wrap_bio(incoming, outgoing)
+    async with asyncio.timeout(5):
+        while True:
+            try:
+                tls.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                writer.write(outgoing.read())
+                await writer.drain()
+                incoming.write(await reader.read(65536))
+        writer.write(outgoing.read())
+        await writer.drain()
+
+    async with asyncio.timeout(5):
+        while not server._client_active:
+            await asyncio.sleep(0.01)
+    return server, reader, writer
+
+
+async def _stop_within(server: QolsysPairingServer, writer, seconds: float) -> bool:
+    """Run stop(); True when it returned within seconds.
+
+    stop() swallows a cancellation, so a timeout cannot interrupt it. If it is
+    still waiting after seconds, the client drops the connection, which lets it
+    finish, and the answer is False.
+    """
+    stopping = asyncio.create_task(server.stop())
+    done, _pending = await asyncio.wait({stopping}, timeout=seconds)
+    writer.transport.abort()
+    await stopping
+    return bool(done)
+
+
+async def test_stop_returns_with_a_silent_panel_connected(tls_paired, socket_enabled, monkeypatch) -> None:
+    """A panel that connects and then says nothing cannot hold stop() (R5).
+
+    asyncio.Server.wait_closed() waits for every open connection to drop. Python
+    3.14 closes a server's clients itself when serve_forever is cancelled; older
+    Pythons do not, and then stop() waited on the panel forever. close_clients is
+    stubbed out so this test proves stop() drops the connection on its own,
+    whatever the Python version does.
+    """
+    monkeypatch.setattr(asyncio.Server, "close_clients", lambda self: None)
+    server, _reader, writer = await _silent_panel(tls_paired)
+
+    assert await _stop_within(server, writer, 5), "stop() waited on a silent panel"
+    assert server._server is None
+    assert server._client_writer is None
+    assert server._client_active is False
+
+
+async def test_stop_closing_the_connection_is_not_a_pairing_failure(tls_paired, socket_enabled, caplog) -> None:
+    """The connection stop() closes logs at DEBUG, never as an exception (R6)."""
+    server, _reader, writer = await _silent_panel(tls_paired)
+    logger = "custom_components.qolsys_panel.vendor.qolsys_controller.pairing_server"
+    with caplog.at_level(logging.DEBUG, logger=logger):
+        assert await _stop_within(server, writer, 5)
+        await asyncio.sleep(0.05)
+
+    records = [r for r in caplog.records if r.name == logger]
+    assert [r for r in records if r.levelno >= logging.ERROR] == []
+    assert [r for r in records if r.exc_info] == []
+    assert any("closed by stop" in r.getMessage() for r in records if r.levelno == logging.DEBUG)
+
+
+async def test_a_handler_forgets_its_writer_when_it_ends(paired) -> None:
+    """handle_client clears the writer it remembered, whatever ended the exchange (R5)."""
+    server, settings, _pki = paired
+    settings.panel_ip = ""
+    reader, writer = MagicMock(), _writer(PANEL_IP)
+    seen = []
+
+    async def fail(_n):
+        seen.append(server._client_writer)
+        raise ConnectionResetError
+
+    reader.readexactly = fail
+
+    await server.handle_client(reader, writer)
+
+    assert seen == [writer]
+    assert server._client_writer is None
