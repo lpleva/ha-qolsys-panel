@@ -15,6 +15,7 @@ from .enum_qolsys import (
     PartitionQuickExitState,
     PartitionSystemStatus,
     QolsysNotification,
+    known_or,
 )
 from .observable import Event, QolsysObservable
 
@@ -50,12 +51,13 @@ class QolsysPartition(QolsysObservable):
         self._open_zones: list[int] = []
 
         # Partition Settings (qolsyssettings table)
-        status_raw = settings_dict.get("SYSTEM_STATUS", "")
-        try:
-            self._system_status: PartitionSystemStatus = PartitionSystemStatus(status_raw)
-        except ValueError:
-            LOGGER.error("Partition - unknown SYSTEM_STATUS from the panel: %s", status_raw)
-            self._system_status = PartitionSystemStatus.UNKNOWN
+        self._system_status: PartitionSystemStatus = known_or(
+            PartitionSystemStatus,
+            settings_dict.get("SYSTEM_STATUS", ""),
+            PartitionSystemStatus.UNKNOWN,
+            "SYSTEM_STATUS",
+            self._id,
+        )
         self._system_status_changed_time: str = settings_dict.get("SYSTEM_STATUS_CHANGED_TIME", "")
         self._exit_sounds: str = settings_dict.get("EXIT_SOUNDS", "")
         self._entry_delays: str = settings_dict.get("ENTRY_DELAYS", "")

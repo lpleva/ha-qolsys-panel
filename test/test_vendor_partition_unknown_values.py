@@ -129,6 +129,7 @@ def test_unknown_system_status_falls_back_to_unknown(operation, caplog) -> None:
     errors = _errors(caplog)
     assert len(errors) == 1
     assert "ARM-SOMETHING-NEW" in errors[0]
+    assert errors[0].startswith("Partition0 - unknown SYSTEM_STATUS")
     _assert_nothing_sent(controller)
     _assert_nothing_sent(panel_controller)
 
@@ -146,6 +147,7 @@ def test_unknown_alarm_state_falls_back_to_unknown(operation, caplog) -> None:
     errors = _errors(caplog)
     assert len(errors) == 1
     assert "Panicking" in errors[0]
+    assert errors[0].startswith("Partition0 - unknown ALARM_STATE")
     _assert_nothing_sent(controller)
     _assert_nothing_sent(panel_controller)
 
@@ -197,6 +199,7 @@ def test_load_falls_back_on_unknown_values(caplog) -> None:
     assert any("brandnewgroup" in e for e in errors)
     assert any("Panicking" in e for e in errors)
     assert any("Halfway" in e for e in errors)
+    assert all(e.startswith("Partition0 - unknown ") for e in errors)
     _assert_nothing_sent(controller)
 
 
@@ -211,6 +214,7 @@ def test_load_unknown_system_status_falls_back(caplog) -> None:
     errors = _errors(caplog)
     assert len(errors) == 1
     assert "ARM-SOMETHING-NEW" in errors[0]
+    assert errors[0].startswith("Partition0 - unknown SYSTEM_STATUS")
     _assert_nothing_sent(controller)
 
 
