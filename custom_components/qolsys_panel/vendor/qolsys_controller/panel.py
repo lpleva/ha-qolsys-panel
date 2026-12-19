@@ -4,8 +4,9 @@ import base64
 import json
 import logging
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from .automation.device import QolsysAutomationDevice
 from .automation_adc.device import QolsysAutomationDeviceADC
@@ -35,8 +36,24 @@ from .zone import QolsysZone
 
 LOGGER = logging.getLogger(__name__)
 
+_E = TypeVar("_E", bound=Enum)
+
 if TYPE_CHECKING:
     from .controller import QolsysController
+
+
+def _known_or(enum_type: type[_E], value: str, fallback: _E, field: str) -> _E:
+    """The panel's value as enum_type, or fallback with an error when it is new to us.
+
+    A value the library has never seen (new firmware) used to raise out of the
+    message handler or the partition load (upstream 1.13.4 / 1.14.0). Only the
+    field name and the value are logged.
+    """
+    try:
+        return enum_type(value)
+    except ValueError:
+        LOGGER.error("Partition - unknown %s from the panel: %s", field, value)
+        return fallback
 
 
 class QolsysPanel:
@@ -554,7 +571,9 @@ class QolsysPanel:
                                     if partition is not None:
                                         match name:
                                             case "SYSTEM_STATUS":
-                                                partition.system_status = PartitionSystemStatus(new_value)
+                                                partition.system_status = _known_or(
+                                                    PartitionSystemStatus, new_value, PartitionSystemStatus.UNKNOWN, name
+                                                )
                                             case "SYSTEM_STATUS_CHANGED_TIME":
                                                 partition.system_status_changed_time = new_value
                                             case "EXIT_SOUNDS":
@@ -582,7 +601,9 @@ class QolsysPanel:
                                     if partition is not None:
                                         match name:
                                             case "ALARM_STATE":
-                                                partition.alarm_state = PartitionAlarmState(new_value)
+                                                partition.alarm_state = _known_or(
+                                                    PartitionAlarmState, new_value, PartitionAlarmState.UNKNOWN, name
+                                                )
                                             case "QUICK_EXIT_STATE":
                                                 delay = 0
                                                 start_time = 0
@@ -839,7 +860,9 @@ class QolsysPanel:
                                     if partition is not None:
                                         match name:
                                             case "ALARM_STATE":
-                                                partition.alarm_state = PartitionAlarmState(new_value)
+                                                partition.alarm_state = _known_or(
+                                                    PartitionAlarmState, new_value, PartitionAlarmState.UNKNOWN, name
+                                                )
 
                             # Inser Partition Content Provider
                             case self.db.table_partition.uri:
@@ -858,7 +881,9 @@ class QolsysPanel:
                                     if partition is not None:
                                         match name:
                                             case "SYSTEM_STATUS":
-                                                partition.system_status = PartitionSystemStatus(new_value)
+                                                partition.system_status = _known_or(
+                                                    PartitionSystemStatus, new_value, PartitionSystemStatus.UNKNOWN, name
+                                                )
                                             case "SYSTEM_STATUS_CHANGED_TIME":
                                                 partition.system_status_changed_time = new_value
                                             case "EXIT_SOUNDS":
@@ -1140,13 +1165,24 @@ class QolsysPanel:
                 "ENTRY_DELAYS": self.db.get_setting_partition("ENTRY_DELAYS", partition_id) or "",
             }
 
-            alarm_type = []
-            for alarm in self.db.get_alarm_type(partition_id):
-                alarm_type.append(PartitionAlarmType(alarm))
+            alarm_type = [
+                _known_or(PartitionAlarmType, alarm, PartitionAlarmType.EMPTY, "alarm type")
+                for alarm in self.db.get_alarm_type(partition_id)
+            ]
 
-            alarm_state = PartitionAlarmState(self.db.get_state_partition("ALARM_STATE", partition_id) or "UNKNOWN")
+            alarm_state = _known_or(
+                PartitionAlarmState,
+                self.db.get_state_partition("ALARM_STATE", partition_id) or "UNKNOWN",
+                PartitionAlarmState.UNKNOWN,
+                "ALARM_STATE",
+            )
 
-            quick_exit_state = PartitionQuickExitState(self.db.get_state_partition("QUICK_EXIT_STATE", partition_id) or "None")
+            quick_exit_state = _known_or(
+                PartitionQuickExitState,
+                self.db.get_state_partition("QUICK_EXIT_STATE", partition_id) or "None",
+                PartitionQuickExitState.UNKNOWN,
+                "QUICK_EXIT_STATE",
+            )
 
             partition = QolsysPartition(
                 self._controller, partition_dict, settings_dict, alarm_state, alarm_type, quick_exit_state

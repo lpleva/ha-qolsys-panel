@@ -50,7 +50,12 @@ class QolsysPartition(QolsysObservable):
         self._open_zones: list[int] = []
 
         # Partition Settings (qolsyssettings table)
-        self._system_status: PartitionSystemStatus = PartitionSystemStatus(settings_dict.get("SYSTEM_STATUS", ""))
+        status_raw = settings_dict.get("SYSTEM_STATUS", "")
+        try:
+            self._system_status: PartitionSystemStatus = PartitionSystemStatus(status_raw)
+        except ValueError:
+            LOGGER.error("Partition - unknown SYSTEM_STATUS from the panel: %s", status_raw)
+            self._system_status = PartitionSystemStatus.UNKNOWN
         self._system_status_changed_time: str = settings_dict.get("SYSTEM_STATUS_CHANGED_TIME", "")
         self._exit_sounds: str = settings_dict.get("EXIT_SOUNDS", "")
         self._entry_delays: str = settings_dict.get("ENTRY_DELAYS", "")
@@ -60,9 +65,9 @@ class QolsysPartition(QolsysObservable):
         self._delay_reset: bool = False
         self._delay_task: asyncio.Task[None] | None = None
 
-        # Alarm Type (alarmedsensor table)
+        # Alarm Type (alarmedsensor table): filled in below, once every field
+        # to_dict_event() reads is set
         self._alarm_type_array: list[PartitionAlarmType] = []
-        self.append_alarm_type(alarm_type_array)
 
         # Quick Exit State
         self._quick_exit_state: PartitionQuickExitState = quick_exit_state
@@ -74,6 +79,11 @@ class QolsysPartition(QolsysObservable):
         self._command_arm_stay_instant: bool = True
         self._command_arm_stay_silent_disarming: bool = False
         self._command_arm_entry_delay: bool = True
+
+        # Last, so the one update a partition already in alarm sends (the panel was
+        # in alarm when Home Assistant connected) can build its event
+        # (upstream 1.13.4 / 1.14.0).
+        self.append_alarm_type(alarm_type_array)
 
     def update_partition(self, data: dict[str, str]) -> None:
         # Check if we are updating same partition_id
