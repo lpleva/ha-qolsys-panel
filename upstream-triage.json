@@ -1661,6 +1661,50 @@
       "implemented_in": [],
       "triaged": "2026-12-05",
       "source": "triage"
+    },
+    {
+      "sha": "4c966d27887f514b491663072f1f66b2055da1de",
+      "date": "2026-12-13",
+      "subject": "fix: bump qolsys-controller to 1.13.4",
+      "bucket": "implement",
+      "status": "pending",
+      "reason": "Manifest pin bump to qolsys-controller 1.13.4, a library this fork vendors, so the pin itself is not taken (our manifest has no qolsys-controller requirement). The library delta (1.13.3 to 1.13.4, read from the PyPI sdists) brings a crash fix our vendored copy still needs: QolsysPartition.__init__ calls append_alarm_type() before _quick_exit_state, _quick_exit_delay and _quick_exit_start_time exist, so a partition loaded with an alarm in progress (connect or reconnect during an active alarm) calls notify -> to_dict_event -> self.quick_exit_state and raises AttributeError, stopping the controller exactly while the alarm sounds; our vendor/qolsys_controller/partition.py has the same ordering. Also taken: panel.py's unguarded PartitionSystemStatus(new_value) and PartitionAlarmState(new_value) in the update and insert paths (our lines ~557, 585, 842, 861) and the partition load at ~1145-1149 (PartitionAlarmType, ALARM_STATE, QUICK_EXIT_STATE) fall back to UNKNOWN/EMPTY with an error log instead of raising on a value the enum lacks. Read-only alarm state reporting; nothing sent to the panel changes. Not taken: the library's cryptography upper-bound bump (we pin cryptography ourselves in manifest.json).",
+      "implemented_in": [],
+      "triaged": "2026-12-19",
+      "source": "triage"
+    },
+    {
+      "sha": "e8d16086dfcd469303634f7532b9dd8cfd51ee2e",
+      "date": "2026-12-13",
+      "subject": "1.15.2",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream release commit 1.15.2: version bump in manifest.json and pyproject.toml plus their CHANGELOG entry; the library change it lists is triaged under 4c966d2.",
+      "implemented_in": [],
+      "triaged": "2026-12-19",
+      "source": "triage"
+    },
+    {
+      "sha": "2198cd28eef66637e3d76e283142bf8d677c1b4c",
+      "date": "2026-12-17",
+      "subject": "fix: bump qolsys-controller to 1.14.0",
+      "bucket": "implement",
+      "status": "pending",
+      "reason": "Manifest pin bump to qolsys-controller 1.14.0 (vendored, pin not taken); library delta 1.13.4 to 1.14.0 read in full and split. Implement: pairing_server.stop() aborts the transport of a connected pairing client before cancelling serve_forever(); since Python 3.12 cancelling serve_forever waits for open connections, and our handler's readexactly/readuntil have no per-read timeout, so a panel that stalls mid-pairing leaves stop() (pairing timeout, config flow cancel) hanging; our stop() has the same gap. Decline: Z-Wave shade (cover) support and the Z-Wave DEVICE_CLASSES table (no Z-Wave device is paired to the panel; revisit if one is added; a shade moving through the panel would be an ask), the IQ Hub (rk68_qls_cnt) panel type (hardware we don't have; an unknown type already falls back to UNKNOWN), upstream's new DEBUG logging of raw partial pairing bytes and certificate preamble (logs pairing data our audit keeps out of the log), the DEBUG lines naming users.conf's path and each user id, the library's cryptography bound bump, and a type annotation.",
+      "implemented_in": [],
+      "triaged": "2026-12-19",
+      "source": "triage"
+    },
+    {
+      "sha": "d6160092af19a5822b1990f95c850fb9bccbbc32",
+      "date": "2026-12-17",
+      "subject": "1.16.0",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream release commit 1.16.0: version bump in manifest.json and pyproject.toml plus their CHANGELOG entry; the library change it lists is triaged under 2198cd2.",
+      "implemented_in": [],
+      "triaged": "2026-12-19",
+      "source": "triage"
     }
   ]
 }
