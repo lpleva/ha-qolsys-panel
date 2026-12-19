@@ -405,9 +405,16 @@ class QolsysPairingServer:
             # Not re-raised here
             if self._closed:
                 # stop() dropped the connection: a shutdown, not a pairing failure.
+                # Keep an error already recorded (the pairing timeout says more
+                # than the read that stop() cut short); with none, record one, so
+                # wait_until_paired() never reads the shutdown as paired.
                 LOGGER.debug("Pairing Server - Connection closed by stop()")
-            else:
-                LOGGER.exception("Pairing Server - Pairing failed")
+                if self._pairing_error is None:
+                    self._pairing_error = QolsysConfigError("Pairing stopped before the panel completed the exchange")
+                self._pairing_done.set()
+                return
+
+            LOGGER.exception("Pairing Server - Pairing failed")
             if isinstance(err, QolsysConfigError):
                 self._pairing_error = err
             elif isinstance(err, TimeoutError):

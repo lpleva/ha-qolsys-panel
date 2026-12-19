@@ -1,8 +1,8 @@
 """Tests for the vendored pairing server (audit H1, L6 item 3)."""
 
 import asyncio
-import logging
 from datetime import UTC, datetime, timedelta
+import logging
 from pathlib import Path
 import ssl
 import stat
@@ -338,6 +338,33 @@ async def test_stop_closing_the_connection_is_not_a_pairing_failure(tls_paired, 
     assert [r for r in records if r.levelno >= logging.ERROR] == []
     assert [r for r in records if r.exc_info] == []
     assert any("closed by stop" in r.getMessage() for r in records if r.levelno == logging.DEBUG)
+
+
+async def test_stop_keeps_the_timeout_error(tls_paired, socket_enabled) -> None:
+    """The pairing timeout's error survives the connection stop() then drops."""
+    server, _reader, writer = await _silent_panel(tls_paired)
+    server._on_pairing_timeout()
+    timeout_error = server._pairing_error
+    assert isinstance(timeout_error, QolsysConfigError)
+
+    assert await _stop_within(server, writer, 5)
+    await asyncio.sleep(0.05)
+
+    assert server._pairing_error is timeout_error
+    with pytest.raises(QolsysConfigError, match="timed out"):
+        await server.wait_until_paired()
+
+
+async def test_stop_without_an_error_is_not_read_as_paired(tls_paired, socket_enabled) -> None:
+    """With no error recorded, the dropped connection still records one."""
+    server, _reader, writer = await _silent_panel(tls_paired)
+
+    assert await _stop_within(server, writer, 5)
+    await asyncio.sleep(0.05)
+
+    assert server._pairing_done.is_set()
+    with pytest.raises(QolsysConfigError, match="stopped before"):
+        await server.wait_until_paired()
 
 
 async def test_a_handler_forgets_its_writer_when_it_ends(paired) -> None:
