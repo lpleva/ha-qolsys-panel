@@ -3,12 +3,13 @@
 Upstream: [EHylands/QolsysController](https://github.com/EHylands/QolsysController),
 PyPI package `qolsys-controller`, **version 1.8.6 plus three fixes from 1.9.x,
 the camera snapshot feature from 1.11.0, the `garageTilt2` sensor group from
-1.12.5, the six emergency zone statuses from 1.12.7, and four zone availability
-helpers from 1.13.3b3**
+1.12.5, the six emergency zone statuses from 1.12.7, four zone availability
+helpers from 1.13.3b3, the partition fixes from 1.13.4 and 1.14.0, and the
+pairing-server stop fix from 1.14.0**
 (1.7.1 vendored 2026-09-07; the 1.7.2 and 1.8.0 changes applied 2026-09-12 from
 the PyPI wheels; 1.8.6 on 2026-09-19; three 1.8.7 to 1.9.13 fixes on 2026-10-09;
 the 1.11.0 camera code on 2026-10-10; the 1.12.5 sensor group on 2026-10-27;
-the 1.12.7 statuses on 2026-11-07; the 1.13.3b3 helpers on 2026-11-21, see "Upstream versions" below), taken from the
+the 1.12.7 statuses on 2026-11-07; the 1.13.3b3 helpers on 2026-11-21; the 1.13.4 and 1.14.0 fixes on 2026-12-19, see "Upstream versions" below), taken from the
 `qolsys_controller-1.7.1-py3-none-any.whl` wheel published on PyPI.
 License: MIT, kept verbatim at `qolsys_controller/LICENSE`.
 
@@ -517,6 +518,48 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   `motion_sensor_delay_sec` (310 s by default) whatever the status was, so a
   lost or tampered motion zone is unavailable for about 5 minutes and then
   reads available and Idle. Upstream 1.13.3b3 behaves the same.
+- **1.13.4, partly taken (reviewed 2026-12-19; upstream integration
+  4c966d2):** the PyPI sdists 1.13.3 and 1.13.4 diffed. **Taken, written our
+  own way:** `partition.py::QolsysPartition.__init__` called
+  `append_alarm_type()` before `_quick_exit_state`, `_quick_exit_delay`,
+  `_quick_exit_start_time` and the `_command_*` fields existed, so a partition
+  whose data already held alarm types (the panel in alarm when Home Assistant
+  connects or reconnects) raised `AttributeError` out of `to_dict_event()`
+  and stopped the controller while the alarm sounded. The call now comes last,
+  and the partition sends one update. In `panel.py`, an unknown
+  `SYSTEM_STATUS` or `ALARM_STATE` in the update and insert paths, and an
+  unknown alarm type, `ALARM_STATE` or `QUICK_EXIT_STATE` in
+  `get_partitions_from_db`, used to raise; each now goes through one helper,
+  `_known_or()`, which logs an ERROR with the field and the value only and
+  falls back (alarm type to `EMPTY`, which `append_alarm_type` reads as
+  Police Emergency, the same as the insert path already did; the rest to
+  `UNKNOWN`). Our improvement over upstream: an unknown `SYSTEM_STATUS` in the
+  partition constructor (the load path) falls back to `UNKNOWN` the same way.
+  Read-only state reporting; nothing sent to the panel changes, and the tests
+  assert no command goes out. Tests:
+  `test/test_vendor_partition_unknown_values.py`. **Not taken:** the
+  library's `cryptography` upper-bound bump (the manifest pins
+  `cryptography` itself).
+- **1.14.0, partly taken (reviewed 2026-12-19; upstream integration 2198cd2):**
+  the library delta 1.13.4 to 1.14.0 read in full. **Taken, written our own
+  way:** `pairing_server.py::handle_client` keeps the connected panel's writer
+  (`_client_writer`) and clears it in `finally`; `stop()` calls
+  `transport.abort()` on it right after `_closed = True` and before cancelling
+  the server. `asyncio.Server.wait_closed()` waits for every open connection
+  and the handler's reads have no timeout, so a panel that connected and went
+  silent mid-pairing could hold `stop()` (pairing timeout, config flow cancel)
+  forever. A connection `stop()` closed now logs one DEBUG line instead of a
+  "Pairing failed" traceback. The one-peer rule, the expected-address check
+  and which panel is accepted are unchanged (audit H1). Tests in
+  `test/test_vendor_pairing_server.py`: a silent TLS client on loopback,
+  `stop()` back within 5 s, no ERROR or traceback, the writer cleared.
+  **Not taken:** Z-Wave shade (cover) support and the Z-Wave device class table
+  (no Z-Wave device is paired to this panel; revisit if one is); the IQ Hub
+  (`rk68_qls_cnt`) panel type (hardware we don't have; an unknown type already
+  reads UNKNOWN); upstream's new DEBUG logging of raw partial pairing bytes and
+  of the text before the certificate (pairing data the audit keeps out of the
+  log); the DEBUG lines naming users.conf's path and each user id; the
+  library's `cryptography` bound bump; a type annotation.
 - **Fork fix, 2026-12-18 (no upstream counterpart): `SafetyZoneSensorGroup`
   loses `localsafety`, `safetymotion`, `reportingsafety` and
   `delayedreportingsafety`; new `SafetyZoneSensorType`.** Chime-only window

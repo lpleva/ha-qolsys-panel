@@ -1,5 +1,29 @@
 ## Unreleased
 
+- **A panel already in alarm when Home Assistant connects no longer stops the
+  integration (upstream 4c966d2, qolsys-controller 1.13.4).** The vendored
+  library built the partition by appending its alarm types before the quick
+  exit fields its update reads existed, so connecting or reconnecting while
+  the alarm sounded raised `AttributeError` and the controller stopped. The
+  alarm types now go in last and the partition sends one update. A value the
+  library has never seen from the panel (new firmware) for the partition's
+  system status, alarm state, alarm type or quick exit state, in a live update
+  or in the load, now logs one ERROR with the field and the value and falls
+  back to UNKNOWN (an unknown alarm type to EMPTY, read as Police Emergency as
+  the insert path already did) instead of raising. Nothing sent to the panel
+  changes; the tests assert no command goes out. Tests:
+  `test/test_vendor_partition_unknown_values.py`.
+- **Stopping the pairing server no longer waits on a panel that went silent
+  mid-pairing (upstream 2198cd2, qolsys-controller 1.14.0).** `stop()` now
+  drops the open pairing connection before it closes the listener, and that
+  close logs at DEBUG instead of as "Pairing failed". Upstream's new DEBUG
+  logging of raw pairing bytes is not taken; the one-peer rule and which panel
+  may pair are unchanged (audit H1). Tests in
+  `test/test_vendor_pairing_server.py` (a silent TLS client on loopback,
+  `stop()` back within 5 s). Declined from 1.14.0: Z-Wave shades, the Z-Wave
+  device class table, the IQ Hub panel type, the users.conf path and user id
+  DEBUG lines, the `cryptography` bound bump (`vendor/VENDORED.md`).
+
 - **An open window no longer stops arming; smoke, CO and water still do (Lukas,
   2026-12-18).** Arming from Home Assistant refused with "these safety zones are
   not clear: Master Bedroom Bathroom (open)" because the house's window sensors
