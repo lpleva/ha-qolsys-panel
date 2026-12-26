@@ -419,11 +419,25 @@ class QolsysDB:
         )
 
     def load_db(self, database: Any | None) -> None:
+        """Replace the stored copy with a sync answer; one that cannot be read changes nothing."""
         # Checked before clearing: loading nothing would delete every zone
         if not database:
             LOGGER.error("Loading Database Error, No Data Provided")
             return
 
+        before = sqlite3.connect(":memory:")
+        try:
+            self._db.backup(before)
+            try:
+                self._load_tables(database)
+            except Exception:
+                self._db.rollback()
+                before.backup(self._db)
+                raise
+        finally:
+            before.close()
+
+    def _load_tables(self, database: Any) -> None:
         self.clear_db()
 
         for uri in database:
@@ -446,5 +460,5 @@ class QolsysDB:
                     )
                 continue
 
-            for u in uri.get("resultSet", ""):
-                table.insert(data=u)
+            for u in uri.get("resultSet") or []:
+                table.insert(data=u, live=False)

@@ -5,6 +5,9 @@ from ..errors import QolsysSqlError
 
 LOGGER = logging.getLogger(__name__)
 
+# Rows the panel sent without an id, per table: the newest are kept
+MAX_ROWS_WITHOUT_ID = 500
+
 
 class QolsysTable:
     def __init__(self, db: sqlite3.Connection, cursor: sqlite3.Cursor) -> None:
@@ -16,6 +19,10 @@ class QolsysTable:
         self._abort_on_error: bool = False
         self._implemented: bool = False
         self._report_new_columns: bool = True
+        # The columns that say which thing a row is about, for a table read by them
+        self._natural_key: tuple[str, ...] = ()
+        # False: only the first row without an id is kept
+        self._keep_rows_without_id: bool = True
 
     @property
     def uri(self) -> str:
@@ -87,7 +94,35 @@ class QolsysTable:
 
         return selection_argument
 
-    def insert(self, data: dict[str, str]) -> None:
+    def _update_same_thing(self, data: dict[str, str]) -> bool:
+        """Give a live insert to the rows about the same thing; False when there are none.
+
+        A second row for one zone would never be read: the reads take the oldest.
+        """
+        if not self._natural_key or any(data.get(col) in (None, "") for col in self._natural_key):
+            return False
+
+        primary_key = self._columns[0]
+        where = " AND ".join(f"{col} = :{col}" for col in self._natural_key)
+        received = {col: data[col] for col in self._columns if col in data}
+        assignments = ", ".join(f"{col} = :{col}" for col in received if col != primary_key)
+        self._cursor.execute(f"UPDATE {self.table} SET {assignments} WHERE {where}", received)
+        if self._cursor.rowcount == 0:
+            return False
+
+        # The row that is read answers to the id just sent, unless another row has it
+        if received.get(primary_key) not in (None, ""):
+            self._cursor.execute(
+                f"UPDATE OR IGNORE {self.table} SET {primary_key} = :{primary_key} "
+                f"WHERE rowid = (SELECT MIN(rowid) FROM {self.table} WHERE {where})",
+                received,
+            )
+        self._db.commit()
+        return True
+
+    def insert(self, data: dict[str, str], live: bool = True) -> None:
+        """Store a row: live from a change message, not live from a full sync."""
+        query = f"INSERT INTO {self.table}"
 
         try:
             if not self._implemented and data is not None:
@@ -103,7 +138,7 @@ class QolsysTable:
             # A row sent without an id is stored with NULL, which never collides: with ""
             # only the first such row was kept. 0 is an id.
             primary_key = self._columns[0]
-            if full_data[primary_key] == "":
+            if full_data[primary_key] == "" and self._keep_rows_without_id:
                 full_data[primary_key] = None
 
             new_columns = []
@@ -118,17 +153,26 @@ class QolsysTable:
                 LOGGER.warning("New Columns: %s", new_columns)
                 LOGGER.warning("Please Report")
 
+            if live and self._update_same_thing(data):
+                return
+
             col_str = ", ".join(full_data.keys())
             placeholder_str = ", ".join([f":{key}" for key in full_data])
 
             # A row that is already there takes the columns received and keeps the others
             received = ", ".join(f"{col} = excluded.{col}" for col in self._columns[1:] if col in data)
-            on_conflict = f"DO UPDATE SET {received}" if received else "DO NOTHING"
+            on_conflict = f"DO UPDATE SET {received}" if received and full_data[primary_key] != "" else "DO NOTHING"
 
             query = (
                 f"INSERT INTO {self.table} ({col_str}) VALUES ({placeholder_str}) ON CONFLICT({primary_key}) {on_conflict}"
             )
             self._cursor.execute(query, full_data)
+            if full_data[primary_key] is None:
+                self._cursor.execute(
+                    f"DELETE FROM {self.table} WHERE {primary_key} IS NULL AND rowid <= "
+                    f"(SELECT rowid FROM {self.table} WHERE {primary_key} IS NULL "
+                    f"ORDER BY rowid DESC LIMIT 1 OFFSET {MAX_ROWS_WITHOUT_ID})"
+                )
             self._db.commit()
 
         except sqlite3.Error as err:
@@ -137,6 +181,7 @@ class QolsysTable:
                     "table": self.table,
                     "query": query,
                     "columns": self._columns,
+                    "content_value": data,
                 }
             )
 

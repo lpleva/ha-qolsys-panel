@@ -14,6 +14,8 @@ class QolsysTableWeather(QolsysTable):
         self._abort_on_error = False
         self._implemented = True
         self._report_new_columns = True
+        # Every row is shown in the forecast, so rows without an id must not pile up
+        self._keep_rows_without_id = False
 
         self._columns = [
             "_id",

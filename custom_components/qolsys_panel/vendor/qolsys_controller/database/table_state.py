@@ -14,6 +14,7 @@ class QolsysTableState(QolsysTable):
         self._abort_on_error = True
         self._implemented = True
         self._report_new_columns = True
+        self._natural_key = ("partition_id", "name")
 
         self._columns = [
             "_id",

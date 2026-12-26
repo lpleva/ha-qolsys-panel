@@ -144,6 +144,125 @@ def test_b2_the_alarm_table_uri_is_the_one_the_panel_sends() -> None:
     assert table is not None and table.table == "alarmedsensor"
 
 
+def _message(parser: QolsysPanel, operation: str, uri: str, **fields: Any) -> None:
+    parser.parse_iq2meid_message(
+        {"eventName": "dbChanged", "dbOperation": operation, "uri": uri, **fields}
+    )
+
+
+def test_n2_rows_without_an_id_are_bounded_to_the_newest_500() -> None:
+    db = QolsysDB()
+    db.table_history.insert({"_id": "1", "opr": "kept"})
+    for number in range(520):
+        db.table_history.insert({"opr": str(number)})
+    rows = db.cursor.execute("SELECT _id, opr FROM history ORDER BY rowid").fetchall()
+    assert rows[0] == ("1", "kept")
+    assert [opr for _id, opr in rows[1:]] == [str(n) for n in range(20, 520)]
+
+
+@pytest.mark.parametrize("missing", [{}, {"_id": ""}])
+def test_n2_weather_without_an_id_shows_what_it_did_before(missing: dict[str, str]) -> None:
+    """The forecast keeps one row without an id, the first, as in every earlier release."""
+    parser = QolsysPanel(MagicMock())
+    weather = parser.db.table_weather
+    weather.insert({"_id": "1", "day_of_week": "Mon"})
+    weather.insert({**missing, "day_of_week": "Tue"})
+    weather.insert({**missing, "day_of_week": "Wed"})
+    assert [f.day_of_week for f in parser.get_weather_from_db().forecasts] == ["Tue", "Mon"]
+
+
+@pytest.mark.parametrize("new_id", [{}, {"_id": "8"}, {"_id": "2"}])
+def test_n3_the_newest_insert_for_a_zone_wins(new_id: dict[str, str]) -> None:
+    """Without the row's id, or with another one, the same zone takes the newer status."""
+    controller = MagicMock()
+    parser = QolsysPanel(controller)
+    smoke = {
+        "zoneid": "1",
+        "sensorstatus": "Closed",
+        "sensortype": "SmokeDetector",
+        "sensorgroup": "reportingsafety",
+    }
+    parser.db.table_sensor.insert({"_id": "1", **smoke})
+    # A duplicate the panel itself sent in the sync
+    parser.db.cursor.execute(
+        "INSERT INTO sensor (_id, zoneid, sensorstatus) VALUES ('2', '1', 'Closed')"
+    )
+
+    _message(
+        parser,
+        "insert",
+        SENSOR_URI,
+        contentValues={**new_id, "zoneid": "1", "sensorstatus": "Open"},
+    )
+
+    (zones,) = controller.state.sync_zones_data.call_args.args
+    assert {z.sensorstatus.value for z in zones} == {"Open"}
+    assert zones[0].is_safety()
+
+
+def test_n3_a_row_that_gets_a_new_id_answers_to_it(db: QolsysDB) -> None:
+    """A later update or delete by the new id finds the row."""
+    db.table_sensor.insert({"_id": "8", "zoneid": "1", "sensorstatus": "Open"})
+    db.table_sensor.update("_id=?", ["8"], {"sensorstatus": "Closed"})
+    assert [(z["_id"], z["sensorstatus"]) for z in db.get_zones()] == [("8", "Closed")]
+
+
+def test_n3_a_cleared_alarm_stays_cleared_after_a_resync() -> None:
+    controller = MagicMock()
+    parser = QolsysPanel(controller)
+    parser.db.table_partition.insert({"_id": "1", "partition_id": "0", "name": "House"})
+    for value in ("Alarm", "None"):
+        _message(
+            parser,
+            "insert",
+            STATE_URI,
+            contentValues={"partition_id": "0", "name": "ALARM_STATE", "value": value},
+        )
+
+    _message(parser, "delete", ALARMED_URI, selection="_id=?", selectionArgs=["1"])
+
+    (partitions,) = controller.state.sync_partitions_data.call_args.args
+    assert [p.alarm_state for p in partitions] == [PartitionAlarmState.NONE]
+
+
+@pytest.mark.parametrize("name", ["ALARM_STATE", "OTHER"])
+def test_n3_the_same_name_on_another_partition_is_another_row(name: str) -> None:
+    db = QolsysDB()
+    for partition in ("0", "1"):
+        db.table_state.insert({"partition_id": partition, "name": name, "value": partition})
+    assert [db.get_state_partition(name, p) for p in ("0", "1")] == ["0", "1"]
+
+
+def test_n4_an_unreadable_sync_leaves_every_table_as_it_was(db: QolsysDB) -> None:
+    db.table_state.insert({"_id": "1", "partition_id": "0", "name": "X", "value": "old"})
+    before = db.get_zones()
+    with pytest.raises(AttributeError):
+        db.load_db(
+            [
+                {"uri": SENSOR_URI, "resultSet": [{"_id": "5", "zoneid": "5"}]},
+                {"uri": STATE_URI, "resultSet": ["not a row"]},
+            ]
+        )
+    assert db.get_zones() == before
+    assert db.get_state_partition("X", "0") == "old"
+    # The database still takes changes afterwards
+    db.table_sensor.update("zoneid=?", ["1"], {"sensorstatus": "Open"})
+    assert db.get_zones()[0]["sensorstatus"] == "Open"
+
+
+def test_n4_a_table_sent_as_null_loads_as_empty(db: QolsysDB) -> None:
+    db.load_db([{"uri": STATE_URI, "resultSet": None}, {"uri": SENSOR_URI, "resultSet": [{"zoneid": "2"}]}])
+    assert [z["zoneid"] for z in db.get_zones()] == ["2"]
+
+
+def test_n5_a_failed_insert_names_the_columns_never_the_values(db: QolsysDB, caplog) -> None:
+    db.table_sensor.insert({"zoneid": "4711", "sensorname": ["4711-secret"]})  # type: ignore[dict-item]
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "columns received: ['zoneid', 'sensorname']" in errors[0]
+    assert "4711" not in caplog.text
+
+
 def _quick_exit(operation: str, value: str, extra: str) -> tuple[QolsysPartition, MagicMock]:
     controller = MagicMock()
     parser = QolsysPanel(controller)

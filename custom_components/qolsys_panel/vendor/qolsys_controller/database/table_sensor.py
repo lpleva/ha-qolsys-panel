@@ -14,6 +14,7 @@ class QolsysTableSensor(QolsysTable):
         self._abort_on_error = False
         self._implemented = True
         self._report_new_columns = True
+        self._natural_key = ("zoneid",)
 
         self._columns = [
             "_id",
