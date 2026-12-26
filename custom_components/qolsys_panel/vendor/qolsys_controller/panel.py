@@ -589,27 +589,7 @@ class QolsysPanel:
                                                     PartitionAlarmState, new_value, PartitionAlarmState.UNKNOWN, name, partition_id
                                                 )
                                             case "QUICK_EXIT_STATE":
-                                                delay = 0
-                                                start_time = 0
-                                                extra = content_values.get("extraparams", "")
-                                                if extra:
-                                                    try:
-                                                        extra_json = json.loads(extra)
-                                                        delay = int(extra_json.get("delayPageTime", 0) or 0)
-                                                        start_time = int(extra_json.get("stateChangeTime", 0) or 0)
-                                                    except (ValueError, TypeError, json.JSONDecodeError):
-                                                        pass
-                                                try:
-                                                    partition.quick_exit_state = PartitionQuickExitState(new_value)
-                                                    partition.quick_exit_delay = delay
-                                                    partition.quick_exit_start_time = start_time
-                                                except ValueError:
-                                                    LOGGER.error(
-                                                        "Partition%s (%s) - Invalid quick_exit_state: %s",
-                                                        partition._id,
-                                                        partition._name,
-                                                        new_value,
-                                                    )
+                                                self._apply_quick_exit_state(partition, content_values)
 
                             # Update heat_map
                             case self.db.table_heat_map.uri:
@@ -847,6 +827,8 @@ class QolsysPanel:
                                                 partition.alarm_state = known_or(
                                                     PartitionAlarmState, new_value, PartitionAlarmState.UNKNOWN, name, partition_id
                                                 )
+                                            case "QUICK_EXIT_STATE":
+                                                self._apply_quick_exit_state(partition, content_values)
 
                             # Inser Partition Content Provider
                             case self.db.table_partition.uri:
@@ -990,6 +972,31 @@ class QolsysPanel:
             case _:
                 LOGGER.debug("iq2meid - Unknow event: %s", eventName)
                 LOGGER.debug("iq2meid fields: %s", list(data))
+
+    def _apply_quick_exit_state(self, partition: QolsysPartition, content_values: dict[str, Any]) -> None:
+        """Read a QUICK_EXIT_STATE row; the panel sends it as an update or as an insert."""
+        new_value = content_values.get("value", "")
+        delay = 0
+        start_time = 0
+        extra = content_values.get("extraparams", "")
+        if extra:
+            try:
+                extra_json = json.loads(extra)
+                delay = int(extra_json.get("delayPageTime", 0) or 0)
+                start_time = int(extra_json.get("stateChangeTime", 0) or 0)
+            except (ValueError, TypeError, json.JSONDecodeError):
+                pass
+        try:
+            partition.quick_exit_state = PartitionQuickExitState(new_value)
+            partition.quick_exit_delay = delay
+            partition.quick_exit_start_time = start_time
+        except ValueError:
+            LOGGER.error(
+                "Partition%s (%s) - Invalid quick_exit_state: %s",
+                partition._id,
+                partition._name,
+                new_value,
+            )
 
     def check_user(self, user_code: str) -> int:
         """Return the id of the user holding this code, or -1.

@@ -18,7 +18,7 @@ class QolsysAutomationDeviceADC(QolsysAutomationDevice):
     def __init__(self, controller: "QolsysController", adc_dict: dict[str, str]) -> None:
         super().__init__(controller, {})
 
-        self._id: str = adc_dict.get("_id", "")
+        self._id: str = adc_dict.get("_id") or ""
         self._partition_id: str = adc_dict.get("partition_id", "")
         self._device_id: str = adc_dict.get("device_id", "")
         self._name: str = adc_dict.get("name", "")

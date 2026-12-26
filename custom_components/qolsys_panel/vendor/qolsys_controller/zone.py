@@ -52,7 +52,7 @@ class QolsysZone(QolsysObservable):
             self._sensortype = ZoneSensorType.UNKNOWN
             LOGGER.warning("Unkown ZoneSensorType: %s", data.get("sensortype", ""))
 
-        self._id: str = data.get("_id", "")
+        self._id: str = data.get("_id") or ""
         self._zone_type: str = data.get("zone_type", "")
         self._sensor_id: str = data.get("sensorid", "")
         self._sensorstate: str = data.get("sensorstate", "")

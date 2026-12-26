@@ -71,6 +71,22 @@ class QolsysTable:
             if self._abort_on_error:
                 raise error from err
 
+    @staticmethod
+    def _selection_arguments(selection: str | None, selection_argument: list[str] | str | None) -> list[str]:
+        # selection: 'zone_id=?, partition_id=?'
+        # Firmware 4.4.1: selection_argument: '[3,1]'
+        # Firmware 4.6.1: selection_argument: ['3','1']
+
+        # Without a "?" SQLite refuses any argument, and the change was lost
+        if not selection or "?" not in selection or selection_argument is None:
+            return []
+
+        # Firmware 4.4.1: selection_argument is sent as a string and needs to be converted to an array
+        if isinstance(selection_argument, str):
+            return [item.strip() for item in selection_argument.strip("[]").split(",")]
+
+        return selection_argument
+
     def insert(self, data: dict[str, str]) -> None:
 
         try:
@@ -82,7 +98,13 @@ class QolsysTable:
                 return
 
             # Select only known columns
-            full_data = {col: data.get(col, "") for col in self._columns}
+            full_data: dict[str, str | None] = {col: data.get(col, "") for col in self._columns}
+
+            # A row sent without an id is stored with NULL, which never collides: with ""
+            # only the first such row was kept. 0 is an id.
+            primary_key = self._columns[0]
+            if full_data[primary_key] == "":
+                full_data[primary_key] = None
 
             new_columns = []
             for key in data:
@@ -99,7 +121,13 @@ class QolsysTable:
             col_str = ", ".join(full_data.keys())
             placeholder_str = ", ".join([f":{key}" for key in full_data])
 
-            query = f"INSERT OR IGNORE INTO {self.table} ({col_str}) VALUES ({placeholder_str})"
+            # A row that is already there takes the columns received and keeps the others
+            received = ", ".join(f"{col} = excluded.{col}" for col in self._columns[1:] if col in data)
+            on_conflict = f"DO UPDATE SET {received}" if received else "DO NOTHING"
+
+            query = (
+                f"INSERT INTO {self.table} ({col_str}) VALUES ({placeholder_str}) ON CONFLICT({primary_key}) {on_conflict}"
+            )
             self._cursor.execute(query, full_data)
             self._db.commit()
 
@@ -118,17 +146,7 @@ class QolsysTable:
     def update(
         self, selection: str | None, selection_argument: list[str] | str | None, content_value: dict[str, str] | None
     ) -> None:
-        # selection: 'zone_id=?, partition_id=?'
-        # Firmware 4.4.1: selection_argument: '[3,1]'
-        # Firmware 4.6.1: selection_argument: ['3','1']
-
-        # Firmware 4.4.1: selection_argument is sent as a string and needs to be converted to an array
-        if isinstance(selection_argument, str):
-            selection_argument = selection_argument.strip("[]")
-            selection_argument = [item.strip() for item in selection_argument.split(",")]
-
-        if selection_argument is None:
-            selection_argument = []
+        arguments = self._selection_arguments(selection, selection_argument)
 
         try:
             full_data = {}
@@ -149,12 +167,16 @@ class QolsysTable:
                 LOGGER.warning("New Columns: %s", new_columns)
                 LOGGER.warning("Please Report")
 
+            if not full_data:
+                LOGGER.debug("Table %s: update without a known column, skipped", self.table)
+                return
+
             set_clause = ", ".join([f"{key} = ?" for key in full_data])
             set_values = list(full_data.values())
 
             if selection:
                 query = f"UPDATE {self.table} SET {set_clause} WHERE {selection}"
-                params = set_values + selection_argument
+                params = set_values + arguments
             else:
                 query = f"UPDATE {self.table} SET {set_clause}"
                 params = set_values
@@ -178,28 +200,10 @@ class QolsysTable:
                 raise error from err
 
     def delete(self, selection: str | None, selection_argument: list[str] | str | None) -> None:
-        # selection: 'zone_id=?, partition_id=?'
-        # Firmware 4.4.1: selection_argument: '[3,1]'
-        # Firmware 4.6.1: selection_argument: ['3','1']
-
-        # Firmware 4.4.1: selection_argument is sent as a string and needs to be converted to an array
-        if type(selection_argument) is str:
-            selection_argument = selection_argument.strip("[]")
-            selection_argument = [item.strip() for item in selection_argument.split(",")]
-
-        if selection_argument is None:
-            selection_argument = []
-
         try:
             if selection:
                 query = f"DELETE FROM {self.table} WHERE {selection}"
-
-                if "?" in selection:
-                    # Query expects parameters → must pass the list
-                    self._cursor.execute(query, selection_argument)
-                else:
-                    # Query has no ? , do not pass arguments
-                    self._cursor.execute(query)
+                self._cursor.execute(query, self._selection_arguments(selection, selection_argument))
             else:
                 self.clear()
 

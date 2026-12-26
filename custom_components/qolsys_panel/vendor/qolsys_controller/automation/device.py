@@ -58,7 +58,7 @@ class QolsysAutomationDevice(QolsysObservable, ABC):
         # Main device identifier
         self._virtual_node_id: str = dev_dict.get("virtual_node_id", "")
 
-        self._id: str = dev_dict.get("_id", "")
+        self._id: str = dev_dict.get("_id") or ""
         self._partition_id: str = dev_dict.get("partition_id", "")
         self._device_id: str = dev_dict.get("device_id", "")
         self._device_name: str = dev_dict.get("device_name", "")

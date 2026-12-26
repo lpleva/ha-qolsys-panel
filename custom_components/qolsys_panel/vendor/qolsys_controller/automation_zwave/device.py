@@ -32,7 +32,7 @@ class QolsysAutomationDeviceZwave(QolsysAutomationDevice):
         super().__init__(controller, dict)
 
         # Base Z-Wave Device Properties
-        self._id: str = zwave_dict.get("_id", "")
+        self._id: str = zwave_dict.get("_id") or ""
         self._node_id: str = zwave_dict.get("node_id", "")
         self._node_name: str = zwave_dict.get("node_name", "")
         self._node_type: str = zwave_dict.get("node_type", "")

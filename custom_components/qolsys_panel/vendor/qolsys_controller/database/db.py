@@ -386,7 +386,7 @@ class QolsysDB:
 
     def get_alarm_type(self, partition_id: str) -> list[str]:
         alarm_type = []
-        self.cursor.execute(f"SELECT sgroup FROM {self.table_alarmedsensor.table} WHERE partition_id  = ? ", (partition_id))
+        self.cursor.execute(f"SELECT sgroup FROM {self.table_alarmedsensor.table} WHERE partition_id  = ? ", (partition_id,))
         rows = self.cursor.fetchall()
 
         for row in rows:
