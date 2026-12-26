@@ -7,12 +7,16 @@ qolsys-controller 1.18.0 (521b46b) and 1.17.0 (0936006), written our way.
 
 import copy
 import logging
+from pathlib import Path
+import subprocess
+import sys
 from typing import Any
 
 import aiomqtt
-from fake_panel import CONNECT_COMMANDS, DATABASE, SENSOR_URI, FakePanel, sensor_update
+from fake_panel import CONNECT_COMMANDS, DATABASE, SENSOR_URI, STATE_URI, FakePanel, sensor_update
 import pytest
 
+from custom_components.qolsys_panel.vendor.qolsys_controller.database.db import QolsysDB
 from custom_components.qolsys_panel.vendor.qolsys_controller.enum_qolsys import (
     ControllerState,
     PartitionArmingType,
@@ -159,4 +163,114 @@ async def test_a_house_without_zones_still_connects(monkeypatch) -> None:
     await panel.connect()
     assert panel.delays == []
     assert panel.controller.state.zones == []
+    await panel.stop()
+
+
+# Live messages SQLite refuses to write, each about the open smoke detector
+FAILED_WRITES: dict[str, dict[str, Any]] = {
+    "update_with_a_taken_id": {
+        "dbOperation": "update",
+        "selection": "zoneid=?",
+        "selectionArgs": [SMOKE],
+        "contentValues": {"_id": "1", "zoneid": SMOKE, "sensorstatus": "Open"},
+    },
+    "update": {
+        "dbOperation": "update",
+        "selection": "zoneid=?",
+        "selectionArgs": [SMOKE, "one too many"],
+        "contentValues": {"zoneid": SMOKE, "sensorstatus": "Open"},
+    },
+    "insert": {
+        "dbOperation": "insert",
+        "contentValues": {"_id": "12", "zoneid": "12", "sensorname": ["nested"]},
+    },
+    "delete": {
+        "dbOperation": "delete",
+        "selection": "zoneid=?",
+        "selectionArgs": [SMOKE, "one too many"],
+    },
+}
+
+
+async def failed_write_then_reconnect(how: str) -> None:
+    """A write that fails, a dropped connection, a sync that cannot be read, a good one."""
+    unreadable = _sync()
+    unreadable["fulldbdata"].append({"uri": STATE_URI, "resultSet": ["not a row"]})
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        panel = FakePanel(monkeypatch, [_sync(), unreadable, _sync()])
+        await panel.connect()
+        zone = panel.controller.state.zone(SMOKE)
+        database = panel.controller.panel.db
+
+        panel.send({"eventName": "dbChanged", "uri": SENSOR_URI, **FAILED_WRITES[how]})
+        await panel.settle()
+        stored = database.get_zones()
+        assert [z["zoneid"] for z in stored] == ["1", "2", SMOKE]
+        await _assert_arm_is_refused(panel)
+
+        with pytest.raises(AttributeError):
+            await panel.controller.panel.load_database(unreadable["fulldbdata"])
+        assert database.get_zones() == stored
+        await _assert_arm_is_refused(panel)
+
+        panel.send({"eventName": "dbChanged", "uri": SENSOR_URI, **FAILED_WRITES[how]})
+        await panel.settle()
+        await _reconnect(panel, 3)
+        assert panel.controller.state.zone(SMOKE) is zone
+        await _assert_arm_is_refused(panel)
+        await panel.stop()
+
+
+def _run_within_30_s(call: str) -> None:
+    """Run a call of this module in its own process: a wait inside SQLite holds the event
+    loop, so no asyncio or signal limit can end it, and only a kill fails cleanly."""
+    here = Path(__file__).parent
+    code = (
+        f"import asyncio, sys; sys.path[:0] = [{str(here.parent)!r}, {str(here)!r}]; "
+        f"import {Path(__file__).stem} as t; asyncio.run(t.{call})"
+    )
+    try:
+        run = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=here.parent,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("the sync never returned")
+    assert run.returncode == 0, run.stderr[-3000:]
+
+
+@pytest.mark.parametrize("how", list(FAILED_WRITES))
+def test_a_failed_write_never_blocks_the_next_sync(how: str) -> None:
+    _run_within_30_s(f"failed_write_then_reconnect({how!r})")
+
+
+async def sync_over_an_open_transaction() -> None:
+    db = QolsysDB()
+    db.table_sensor.insert({"_id": "1", "zoneid": "1"})
+    db.cursor.execute("BEGIN")
+    db.cursor.execute("UPDATE sensor SET sensorstatus = 'Open'")
+    db.load_db([{"uri": SENSOR_URI, "resultSet": [{"_id": "7", "zoneid": "7"}]}])
+    assert not db.db.in_transaction
+    assert [z["zoneid"] for z in db.get_zones()] == ["7"]
+
+
+def test_a_sync_ends_a_transaction_left_open() -> None:
+    _run_within_30_s("sync_over_an_open_transaction()")
+
+
+async def test_an_update_with_a_taken_id_still_stores_the_status(monkeypatch) -> None:
+    """The rest of the message counts: the next resync must not read the old Closed."""
+    panel = FakePanel(monkeypatch, [_sync(sensorstatus="Closed")])
+    await panel.connect()
+    panel.send(
+        {"eventName": "dbChanged", "uri": SENSOR_URI, **FAILED_WRITES["update_with_a_taken_id"]}
+    )
+    await panel.settle()
+    await _resync(panel, "insert")
+    assert [z["_id"] for z in panel.controller.panel.db.get_zones()] == ["1", "2", "3", SMOKE]
+    await _assert_arm_is_refused(panel)
     await panel.stop()

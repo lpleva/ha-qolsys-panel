@@ -310,3 +310,20 @@ def test_b4_an_unknown_quick_exit_state_logs_and_changes_nothing(operation: str,
     partition, _ = _quick_exit(operation, "Paused", "not json")
     assert partition.quick_exit_state is PartitionQuickExitState.NONE
     assert "Invalid quick_exit_state: Paused" in caplog.text
+
+
+@pytest.mark.parametrize("operation", ["insert", "merge", "update", "delete"])
+def test_a_failed_write_leaves_no_transaction_open(db: QolsysDB, operation: str) -> None:
+    """An open one would hold up whatever touches the database next."""
+    before = db.get_zones()
+    nested: Any = ["nested"]
+    if operation == "insert":
+        db.table_sensor.insert({"_id": "5", "zoneid": "5", "sensorname": nested})
+    elif operation == "merge":
+        db.table_sensor.insert({"zoneid": "1", "sensorname": nested})
+    elif operation == "update":
+        db.table_sensor.update("zoneid=?", ["1", "2"], {"sensorstatus": "Open"})
+    else:
+        db.table_sensor.delete("zoneid=?", ["1", "2"])
+    assert not db.db.in_transaction
+    assert db.get_zones() == before

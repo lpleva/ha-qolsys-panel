@@ -598,14 +598,19 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   logs a WARNING, where upstream reconnects after at least 10 s. **Ours, on
   top (review, 2026-12-26):** a sync with no zones while zones are stored counts
   as empty (`QolsysDB.has_zones()`; the cost: a panel whose last zone was really
-  removed keeps reconnecting until a reload); `load_db` puts the old tables back
-  when the answer cannot be read; `zone.py` never lets Unknown replace a known
+  removed keeps reconnecting until a reload); `load_db` runs
+  in one transaction, rolled back when the answer cannot be read, and the
+  connection is otherwise in autocommit, so a write SQLite refuses leaves no
+  transaction open and nothing waits on a lock; an update whose `_id` belongs to
+  another row applies its other columns; `zone.py` never lets Unknown replace a known
   sensor type, or a status that is not ready to arm, since a resync rebuilds an
   unreadable word as Unknown and the L1 guard would lose the detector; a live
   insert updates the row about the same zone, PowerG device, partition, setting or
   state (`_natural_key`), whatever its id, since the reads take the oldest row;
   rows without an id are bounded to the newest 500 per table, and the weather
-  table keeps only the first, as before. Residual: a sensor row SQLite cannot
+  table keeps only the first row without an id, so the forecast matches what it
+  was before 1.18.0. A zone that is not ready keeps reading so until the panel
+  sends a status we can read. Residual: a sensor row SQLite cannot
   store (a nested value) is dropped with an ERROR, as before, so that zone goes.
   Tests: `test/test_vendor_table_copy.py`, `test/test_vendor_reconnect.py`,
   `test/test_vendor_open_smoke_arm.py`, `test/test_vendor_camera.py`. **Not taken:**

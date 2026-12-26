@@ -53,7 +53,9 @@ UNUSED_TABLE_URIS = frozenset({
 
 class QolsysDB:
     def __init__(self) -> None:  # noqa: PLR0915
-        self._db: sqlite3.Connection = sqlite3.connect(":memory:")
+        # Autocommit: a write that fails undoes itself and leaves no transaction open, which
+        # would hold up whatever comes next. Only load_db opens one, and it always ends it.
+        self._db: sqlite3.Connection = sqlite3.connect(":memory:", isolation_level=None)
         self._cursor: sqlite3.Cursor = self._db.cursor()
 
         self.table_alarmedsensor = QolsysTableAlarmedSensor(self.db, self.cursor)
@@ -425,17 +427,15 @@ class QolsysDB:
             LOGGER.error("Loading Database Error, No Data Provided")
             return
 
-        before = sqlite3.connect(":memory:")
+        # One transaction on this same connection, so there is no other lock to wait on
+        self._db.rollback()
+        self._cursor.execute("BEGIN")
         try:
-            self._db.backup(before)
-            try:
-                self._load_tables(database)
-            except Exception:
-                self._db.rollback()
-                before.backup(self._db)
-                raise
-        finally:
-            before.close()
+            self._load_tables(database)
+        except BaseException:
+            self._db.rollback()
+            raise
+        self._db.commit()
 
     def _load_tables(self, database: Any) -> None:
         self.clear_db()

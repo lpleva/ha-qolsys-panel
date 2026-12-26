@@ -46,7 +46,6 @@ class QolsysTable:
         try:
             query: str = f"CREATE TABLE {self._table} ({', '.join(column_defs)})"
             self._cursor.execute(query)
-            self._db.commit()
 
         except sqlite3.Error as err:
             error = QolsysSqlError(
@@ -64,7 +63,6 @@ class QolsysTable:
         try:
             query = f"DELETE from {self.table}"
             self._cursor.execute(query)
-            self._db.commit()
 
         except sqlite3.Error as err:
             error = QolsysSqlError(
@@ -117,7 +115,6 @@ class QolsysTable:
                 f"WHERE rowid = (SELECT MIN(rowid) FROM {self.table} WHERE {where})",
                 received,
             )
-        self._db.commit()
         return True
 
     def insert(self, data: dict[str, str], live: bool = True) -> None:
@@ -173,7 +170,6 @@ class QolsysTable:
                     f"(SELECT rowid FROM {self.table} WHERE {primary_key} IS NULL "
                     f"ORDER BY rowid DESC LIMIT 1 OFFSET {MAX_ROWS_WITHOUT_ID})"
                 )
-            self._db.commit()
 
         except sqlite3.Error as err:
             error = QolsysSqlError(
@@ -226,8 +222,12 @@ class QolsysTable:
                 query = f"UPDATE {self.table} SET {set_clause}"
                 params = set_values
 
-            self._cursor.execute(query, params)
-            self._db.commit()
+            try:
+                self._cursor.execute(query, params)
+            except sqlite3.IntegrityError:
+                # The id belongs to another row: the rest of the message still counts, or a
+                # zone's new status is lost and the next resync brings the old one back
+                self.update(selection, selection_argument, {k: v for k, v in full_data.items() if k != self._columns[0]})
 
         except sqlite3.Error as err:
             error = QolsysSqlError(
@@ -251,8 +251,6 @@ class QolsysTable:
                 self._cursor.execute(query, self._selection_arguments(selection, selection_argument))
             else:
                 self.clear()
-
-            self._db.commit()
 
         except sqlite3.Error as err:
             error = QolsysSqlError(

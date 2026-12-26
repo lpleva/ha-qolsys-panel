@@ -32,7 +32,9 @@
   disarm code is unchanged. Tests: `test/test_vendor_open_smoke_arm.py`.
 - **The table copy, tightened.** The newest insert for a zone wins even without
   the row's id, and a cleared alarm stays cleared after a resync; a sync that
-  cannot be read leaves the stored tables as they were; at most 500 rows without
+  cannot be read leaves the stored tables as they were; a change SQLite refuses
+  leaves no transaction open, and one whose id belongs to another row still
+  applies its other values; at most 500 rows without
   an id are kept per table, and the forecast still keeps one. A failed insert
   logs the column names. Tests: `test/test_vendor_table_copy.py`.
 - **A malformed users.conf entry is logged by its number only.** The whole entry,
