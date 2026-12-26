@@ -1761,7 +1761,9 @@
       "reason": "Adds a required Home Assistant IP Address field to the automatic pairing form, prefilled with the default adapter's address, for hosts with several networks. It only matters when pairing again, and the default gives today's behavior. Upstream uses the chosen address for pairing only and does not save it. A new setting on the alarm's pairing step that Lukas never asked for, so it is his call.",
       "implemented_in": [],
       "triaged": "2026-12-26",
-      "source": "triage"
+      "source": "triage",
+      "asked": "leo:fork:ha-qolsys-panel:050a68e",
+      "task": "https://pleva-family-task-manager.vercel.app/app?task=c45b2982-cdae-4801-a872-f2229c46a62c"
     },
     {
       "sha": "1a7eca18584e1a09a7c1673fa2dbb9e593b63515",
