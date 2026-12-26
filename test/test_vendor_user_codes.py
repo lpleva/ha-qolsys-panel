@@ -122,6 +122,23 @@ def test_malformed_entries_are_ignored(tmp_path: Path, rows: list[object]) -> No
     assert panel.check_user("1234") == -1
 
 
+def test_a_malformed_entry_is_logged_by_number_only(tmp_path: Path, caplog) -> None:
+    """The entry can hold a cleartext code: the log says which one, not what is in it."""
+    good = {"id": 2, "user_code_hash": hash_user_code("2222", iterations=FAST)}
+    panel = _panel(
+        tmp_path,
+        [good, {"id": "oops", "user_code": "4711"}, {"id": 5, "user_code": 4712}],
+    )
+
+    panel.read_users_file()
+
+    assert "ignoring malformed entry 2" in caplog.text
+    assert "ignoring malformed entry 3" in caplog.text
+    assert "4711" not in caplog.text
+    assert "4712" not in caplog.text
+    assert "oops" not in caplog.text
+
+
 def test_invalid_json_is_rejected(tmp_path: Path) -> None:
     """A broken users.conf raises a configuration error."""
     path = tmp_path / "users.conf"

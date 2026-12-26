@@ -151,9 +151,10 @@ class QolsysPanel:
 
         needs_rewrite = False
 
-        for user in users:
+        for number, user in enumerate(users, start=1):
+            # The entry can hold a cleartext code, so only its number is logged
             if not isinstance(user, dict) or not isinstance(user.get("id"), int):
-                LOGGER.error("users.conf: ignoring malformed entry %r", user)
+                LOGGER.error("users.conf: ignoring malformed entry %d", number)
                 self._users_file_malformed_rows += 1
                 continue
 
@@ -161,7 +162,7 @@ class QolsysPanel:
             code = user.get("user_code") or ""
 
             if not isinstance(stored, str) or not isinstance(code, str):
-                LOGGER.error("users.conf: ignoring malformed entry %r", user)
+                LOGGER.error("users.conf: ignoring malformed entry %d", number)
                 self._users_file_malformed_rows += 1
                 continue
 
