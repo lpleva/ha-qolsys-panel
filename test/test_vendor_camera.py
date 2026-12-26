@@ -1,4 +1,7 @@
-"""Vendored qolsys_controller camera snapshots: upstream v1.11.0 tests/test_camera_commands.py, imports rewritten to the vendored path, otherwise verbatim."""
+"""Vendored qolsys_controller camera snapshots: upstream v1.11.0 tests/test_camera_commands.py, imports rewritten to the vendored path, otherwise verbatim.
+
+The two disconnect tests at the end are this fork's (upstream 521b46b, C3).
+"""
 
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ import pytest
 from custom_components.qolsys_panel.vendor.qolsys_controller.commands.camera import CameraCommands
 from custom_components.qolsys_panel.vendor.qolsys_controller.commands.panel import PanelCommands
 from custom_components.qolsys_panel.vendor.qolsys_controller.enum_qolsys import PhotoDirectory
-from custom_components.qolsys_panel.vendor.qolsys_controller.errors import QolsysOperationError, QolsysSnapshotError
+from custom_components.qolsys_panel.vendor.qolsys_controller.errors import QolsysMqttError, QolsysOperationError, QolsysSnapshotError
 from custom_components.qolsys_panel.vendor.qolsys_controller.media_picture import QolsysPicture
 from custom_components.qolsys_panel.vendor.qolsys_controller.mqtt_command import MQTTCommand
 
@@ -315,3 +318,42 @@ async def test_cleanup_snapshot_rejects_arbitrary_selection() -> None:
     with pytest.raises(ValueError):
         await camera.cleanup_snapshot("x' OR '1'='1")
     assert not commands
+
+
+async def test_c3_a_disconnect_during_the_capture_raises_the_snapshot_error() -> None:
+    request_id = ""
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal request_id
+        if payload.get("dbOperation") == "insert":
+            request_id = payload["contentValues"]["request_id"]
+            return {"responseStatus": "success", "longValue": "1"}
+        raise QolsysMqttError("MQTT Command failed due to disconnection")
+
+    camera, _ = make_camera(respond)
+    with pytest.raises(QolsysSnapshotError, match="disconnection") as raised:
+        await camera.capture_snapshot()
+    assert raised.value.request_id == request_id
+
+
+async def test_c3_a_disconnect_during_the_cleanup_keeps_the_image() -> None:
+    jpeg = b"\xff\xd8fresh\xff\xd9"
+    request_id = ""
+
+    def respond(payload: dict[str, Any]) -> dict[str, Any]:
+        nonlocal request_id
+        if payload["eventName"] == "ipcCall":
+            if payload["ipcTransactionID"] == 7:
+                raise QolsysMqttError("MQTT Command failed due to disconnection")
+            return {"responseStatus": "success"}
+        if payload["eventName"] == "photoFrameImageDownloadRequest":
+            return {"photoFrameImageString": base64.b64encode(jpeg).decode()}
+        if payload["dbOperation"] == "insert":
+            request_id = payload["contentValues"]["request_id"]
+            return {"responseStatus": "success", "longValue": "1"}
+        return {"resultSet": [{"name": request_id + "_123.jpg"}]}
+
+    camera, _ = make_camera(respond)
+    snapshot = await camera.capture_snapshot()
+    assert snapshot.data == jpeg
+    assert snapshot.retained_on_panel
