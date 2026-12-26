@@ -405,12 +405,17 @@ class QolsysDB:
 
         return None
 
-    def load_db(self, database: Any | None) -> None:
-        self.clear_db()
+    def has_rows(self, database: Any | None) -> bool:
+        """Whether a sync answer holds at least one row of a table this library reads."""
+        return any(uri.get("resultSet") and self.get_table(uri.get("uri", "")) is not None for uri in database or [])
 
+    def load_db(self, database: Any | None) -> None:
+        # Checked before clearing: loading nothing would delete every zone
         if not database:
             LOGGER.error("Loading Database Error, No Data Provided")
             return
+
+        self.clear_db()
 
         for uri in database:
             table = self.get_table(uri.get("uri", ""))

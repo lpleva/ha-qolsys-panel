@@ -29,6 +29,7 @@ from .errors import (
     InvalidControllerStateTransitionError,
     QolsysConfigError,
     QolsysMqttError,
+    QolsysOperationError,
     QolsysOperationTimeoutError,
     QolsysSslError,
 )
@@ -295,7 +296,9 @@ class QolsysController:
                 )
                 raise exc from None
 
-            except* aiomqtt.exceptions.MqttError as err:
+            # QolsysMqttError is the library's own word for a lost connection: a failed
+            # publish hands it to the command that was waiting (upstream 1.18.0, 521b46b3e).
+            except* (aiomqtt.exceptions.MqttError, QolsysMqttError) as err:
                 for exc in err.exceptions:
                     LOGGER.debug("MQTT Panel Client - Supervisor detected MQTT Error: %r", exc)
 
@@ -322,7 +325,7 @@ class QolsysController:
                 # the state still read CONNECTED (audit M2).
                 self.mqtt_command_queue.fail_all_pending(QolsysMqttError("MQTT Command failed due to disconnection"))
 
-            # Only reached on MqttError with reconnect=True; all other paths raise.
+            # Only reached on a lost connection or a timeout with reconnect=True; all other paths raise.
             MAX_RECONNECT_DELAY = 300
             delay = min(1 * (2**self._reconnect_attempt), MAX_RECONNECT_DELAY)
             self._reconnect_attempt += 1
@@ -460,7 +463,17 @@ class QolsysController:
         await self.commands.panel.pair_status_request()
 
         response_database = await self.commands.panel.sync_database()
-        await self.panel.load_database(response_database.get("fulldbdata"))
+        try:
+            await self.panel.load_database(response_database.get("fulldbdata"))
+        except (QolsysMqttError, QolsysOperationError):
+            raise
+        except Exception as err:
+            # The sync answer is a panel message too: one that cannot be read is a failed
+            # connection, tried again with the usual backoff, not the end of the integration.
+            LOGGER.warning(
+                "MQTT Panel Client - the panel's database sync could not be read: %s; reconnecting", type(err).__name__
+            )
+            raise QolsysMqttError("The panel's database sync could not be read") from None
 
         if self._pairing_was_started:
             LOGGER.debug("Plugin Pairing Completed ")

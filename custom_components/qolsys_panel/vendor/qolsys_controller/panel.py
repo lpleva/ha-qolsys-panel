@@ -12,7 +12,7 @@ from .automation_adc.device import QolsysAutomationDeviceADC
 from .automation_powerg.device import QolsysAutomationDevicePowerG
 from .automation_zigbee.device import QolsysAutomationDeviceZigbee
 from .automation_zwave.device import QolsysAutomationDeviceZwave
-from .errors import QolsysConfigError
+from .errors import QolsysConfigError, QolsysMqttError
 from .file_permissions import SECRET_FILE_MODE, secure_file_sync
 from .observable import Event
 
@@ -454,6 +454,12 @@ class QolsysPanel:
         return self._PANEL_SCENES_SETTING
 
     async def load_database(self, database: Any | None) -> None:
+        # An empty answer says nothing about the house: keep the stored copy and fail the
+        # connection, so the entities read unavailable, not old, until a real answer comes.
+        if not self.db.has_rows(database):
+            LOGGER.warning("The panel's database sync came back empty; keeping the stored copy and reconnecting")
+            raise QolsysMqttError("The panel's database sync came back empty")
+
         self.db.load_db(database)
         self._controller.state.sync_partitions_data(self.get_partitions_from_db())
         self._controller.state.sync_zones_data(self.get_zones_from_db())
@@ -516,7 +522,9 @@ class QolsysPanel:
                 pass
 
             case "primaryDisconnect":
-                LOGGER.info("Main Panel Disconnect")
+                # Logged only, on purpose: the weekly log check shows how often it comes
+                # before anything acts on it (upstream 1.18.0 reconnects here).
+                LOGGER.warning("The panel announced a disconnect (primaryDisconnect)")
 
             case "eventNameDoorBell":
                 LOGGER.debug("Doorbell Event")
