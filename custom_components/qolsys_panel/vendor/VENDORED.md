@@ -4,12 +4,13 @@ Upstream: [EHylands/QolsysController](https://github.com/EHylands/QolsysControll
 PyPI package `qolsys-controller`, **version 1.8.6 plus three fixes from 1.9.x,
 the camera snapshot feature from 1.11.0, the `garageTilt2` sensor group from
 1.12.5, the six emergency zone statuses from 1.12.7, four zone availability
-helpers from 1.13.3b3, the partition fixes from 1.13.4 and 1.14.0, and the
-pairing-server stop fix from 1.14.0**
+helpers from 1.13.3b3, the partition fixes from 1.13.4 and 1.14.0, the
+pairing-server stop fix from 1.14.0, and the message, table and reconnect fixes
+from 1.17.0 and 1.18.0**
 (1.7.1 vendored 2026-09-07; the 1.7.2 and 1.8.0 changes applied 2026-09-12 from
 the PyPI wheels; 1.8.6 on 2026-09-19; three 1.8.7 to 1.9.13 fixes on 2026-10-09;
 the 1.11.0 camera code on 2026-10-10; the 1.12.5 sensor group on 2026-10-27;
-the 1.12.7 statuses on 2026-11-07; the 1.13.3b3 helpers on 2026-11-21; the 1.13.4 and 1.14.0 fixes on 2026-12-19, see "Upstream versions" below), taken from the
+the 1.12.7 statuses on 2026-11-07; the 1.13.3b3 helpers on 2026-11-21; the 1.13.4 and 1.14.0 fixes on 2026-12-19; the 1.17.0 and 1.18.0 fixes on 2026-12-26, see "Upstream versions" below), taken from the
 `qolsys_controller-1.7.1-py3-none-any.whl` wheel published on PyPI.
 License: MIT, kept verbatim at `qolsys_controller/LICENSE`.
 
@@ -564,6 +565,43 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   of the text before the certificate (pairing data the audit keeps out of the
   log); the DEBUG lines naming users.conf's path and each user id; the
   library's `cryptography` bound bump; a type annotation.
+- **1.17.0, partly taken (reviewed 2026-12-26; upstream integration 0936006):**
+  **Taken, written our own way:** `controller.py::mqtt_listen_task` hands each
+  message to the new `_handle_message()` and skips one that raises, with one
+  WARNING (topic and exception type; upstream logs the traceback, whose text can
+  quote the message). `run_forever` always ends STOPPED, through SHUTTING_DOWN
+  (CONNECTED to STOPPED is not a valid transition, and the error was swallowed).
+  `panel.py`: `TIMER_LONG_EXIT_DELAY` and `PANEL_SCENES_SETTING` read their own
+  row; the user ids left the debug dump. **Ours, on top:** `zone.py` ends its
+  batch in a `finally`, so a zone message that fails halfway still announces what
+  it applied, and an unknown sensor type in an update keeps the known one
+  (`is_safety()` reads it); `errors.py::QolsysSqlError`, `table.py::insert` and
+  the catch-all debug lines in `panel.py` log names, never values (the `user`
+  table has a `userPin` column). Tests: `test/test_vendor_bad_messages.py`,
+  `test/test_vendor_panel_settings.py`. **Not taken:** the 0600 file modes
+  (already here, audit H2), the `stop()` rewrite (nothing calls `stop()`), the
+  MQTT-bridge and CLI fixes (the bridge is pinned off, audit M8), the debug-line
+  cleanup and the new debug line with the users file path.
+- **1.18.0, partly taken (reviewed 2026-12-26; upstream integration 521b46b):**
+  **Taken, written our own way:** `database/table.py`: an insert is an upsert of
+  the columns received, a missing id is stored as NULL (0 is an id), an update
+  with no known column is skipped, and `_selection_arguments()` passes arguments
+  only for a "?"; `db.py::get_alarm_type` passes the partition id as a tuple;
+  `panel.py::_apply_quick_exit_state()` serves the update and the insert;
+  `run_supervised` treats `QolsysMqttError` like aiomqtt's own error;
+  `commands/camera.py` turns it into `QolsysSnapshotError`. **Different from
+  upstream:** an empty sync (missing, or no row of a table we read) also fails
+  the connection (`QolsysDB.has_rows()`, `QolsysPanel.load_database`), where
+  upstream keeps the copy and shows it as current, and a sync that cannot be
+  read does the same instead of ending `run_forever`; "primaryDisconnect" only
+  logs a WARNING, where upstream reconnects after at least 10 s. Residual: live
+  rows without an id (history) add up in memory until the next reconnect
+  clears the tables. Tests: `test/test_vendor_table_copy.py`,
+  `test/test_vendor_reconnect.py`, `test/test_vendor_camera.py`. **Not taken:**
+  the error for a command the panel refuses, the immediate failure of a command
+  sent while disconnected and the ignored `ui_delay` refusal (they change the arm
+  and disarm path: Lukas's call); the table and dispatch refactors, the removal
+  of the protocol modules, the numeric sorting, the MQTT-bridge and CLI changes.
 - **Fork fix, 2026-12-18 (no upstream counterpart): `SafetyZoneSensorGroup`
   loses `localsafety`, `safetymotion`, `reportingsafety` and
   `delayedreportingsafety`; new `SafetyZoneSensorType`.** Chime-only window

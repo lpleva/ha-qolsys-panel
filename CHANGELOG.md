@@ -1,5 +1,41 @@
 ## Unreleased
 
+- **One bad message from the panel no longer stops the integration (upstream
+  0936006, qolsys-controller 1.17.0).** A message that was not an object, or a
+  sensor update without its values, ended the controller for good, and the
+  alarm and every zone kept showing their last value until a reload. Such a
+  message is now skipped with one WARNING naming the topic and the exception
+  type, and the next good one is applied. When the controller does end for
+  good, it reads STOPPED and the entities go unavailable. The long exit delay
+  shown in diagnostics read the entry delay's row; the scenes setting called
+  itself forever. **Less in the log:** the invalid-JSON warning, a failed
+  database query, a table without a reader and an unknown message no longer
+  print the panel's data (the user table holds the PINs), and the start-up
+  dump no longer lists the user ids. Tests:
+  `test/test_vendor_bad_messages.py`, `test/test_vendor_panel_settings.py`.
+- **The local copy of the panel's tables follows the panel, and an empty sync
+  no longer deletes every zone (upstream 521b46b, qolsys-controller 1.18.0).**
+  An insert for a row that exists updates the columns received instead of being
+  dropped; rows without an id are all kept; an update with nothing known in it
+  is skipped; an update whose query has no "?" is applied even when arguments
+  come with it; the alarms of a partition numbered 10 or higher are read; an
+  inserted quick exit state is read. When the panel answers the sync with
+  nothing (or with something that cannot be read), the stored zones stay, the
+  entities are unavailable and the usual reconnect tries again. Tests:
+  `test/test_vendor_table_copy.py`, `test/test_vendor_reconnect.py`.
+- **A failed publish reconnects instead of ending the integration (upstream
+  521b46b).** The library's own MQTT error now counts as a lost connection, with
+  the same backoff as before. The panel's "primaryDisconnect" message logs one
+  WARNING and changes nothing yet, so the log shows how often it comes. A
+  camera snapshot cut off by a disconnect raises the normal snapshot error.
+  Arming and disarming are unchanged: upstream's error for a command the panel
+  refuses, and its immediate failure while disconnected, are not taken here.
+- **Icons (upstream bc762ee, #206)** for the partition switches Exit Sounds,
+  Entry Delay, Arm Stay Instant and Arm Stay Silent Disarming, the Peek In
+  image, Last Error and Quick Exit. Names and entity ids are unchanged. The
+  Force Arm icon is not taken (Lukas declined that switch). Tests:
+  `test/test_icons.py`.
+
 - **A panel already in alarm when Home Assistant connects no longer stops the
   integration (upstream 4c966d2, qolsys-controller 1.13.4).** The vendored
   library built the partition by appending its alarm types before the quick
