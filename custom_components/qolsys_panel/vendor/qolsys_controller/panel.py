@@ -406,7 +406,7 @@ class QolsysPanel:
 
     @property
     def TIMER_LONG_EXIT_DELAY(self) -> str:
-        self._TIMER_LONG_EXIT_DELAY = self.db.get_setting_panel("TIMER_LONG_ENTRY_DELAY")
+        self._TIMER_LONG_EXIT_DELAY = self.db.get_setting_panel("TIMER_LONG_EXIT_DELAY")
         return self._TIMER_LONG_EXIT_DELAY
 
     @property
@@ -451,7 +451,7 @@ class QolsysPanel:
     @property
     def PANEL_SCENES_SETTING(self) -> str:
         self._PANEL_SCENES_SETTING = self.db.get_setting_panel("PANEL_SCENES_SETTING")
-        return self.PANEL_SCENES_SETTING
+        return self._PANEL_SCENES_SETTING
 
     async def load_database(self, database: Any | None) -> None:
         self.db.load_db(database)
@@ -1252,10 +1252,6 @@ class QolsysPanel:
         LOGGER.debug("Night Mode Settings Stage: %s", self.NIGHT_SETTINGS_STATE)
         LOGGER.debug("Show Security Sensors: %s", self.SHOW_SECURITY_SENSORS)
         LOGGER.debug("Safety Sensor Quick Exit: %s", self.SAFETY_SENSOR_QUICK_EXIT)
-
-        LOGGER.debug("Users list:")
-        for user in self._users:
-            LOGGER.debug("User: %s", user.id)
 
         LOGGER.debug("*** Plugin Information ***")
         LOGGER.debug("Motion Delay Enabled: %s", self._controller.settings.motion_sensor_delay)
