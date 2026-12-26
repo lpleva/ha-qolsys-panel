@@ -1733,9 +1733,11 @@
       "date": "2026-12-19",
       "subject": "feat: add entity icons for partition switches, peek-in image and sensors (#206)",
       "bucket": "implement",
-      "status": "pending",
+      "status": "implemented",
       "reason": "Icons only, split. Take the icons for what this fork has: the partition switches Exit Sounds, Entry Delay, Arm Stay Instant and Arm Stay Silent Disarming, the Peek In image, the Last Error sensor and the quick exit binary sensor (icons.json plus a translation_key on the four switches and the image; names and entity ids stay). Not taken: the Force Arm icon and key, since Lukas declined that switch. Cosmetic, not worth a release alone.",
-      "implemented_in": [],
+      "implemented_in": [
+        "7af47ade919a6a29566d4ad98be40f143f1c0da6"
+      ],
       "triaged": "2026-12-26",
       "source": "triage"
     },
