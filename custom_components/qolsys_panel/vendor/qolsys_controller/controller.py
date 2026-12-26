@@ -148,16 +148,19 @@ class QolsysController:
             raise exc from None
 
         finally:
-            if self._pairing_server is not None:
-                await self._pairing_server.stop()
-                self._pairing_server = None
-
             try:
-                await self.set_controller_state(ControllerState.STOPPED)
-            except InvalidControllerStateTransitionError:
-                pass
+                if self._pairing_server is not None:
+                    await self._pairing_server.stop()
+                    self._pairing_server = None
+            finally:
+                # STOPPED is reached through SHUTTING_DOWN only. Going there straight from
+                # CONNECTED raised, the error was swallowed, and after a fatal end every
+                # entity kept showing its last value (upstream 1.17.0, 093600602).
+                if self.controller_state != ControllerState.STOPPED:
+                    await self.set_controller_state(ControllerState.SHUTTING_DOWN)
+                    await self.set_controller_state(ControllerState.STOPPED)
 
-            self._shutdown_complete.set()
+                self._shutdown_complete.set()
 
     async def stop(self) -> None:
         if self._supervisor_task is None:
@@ -406,33 +409,46 @@ class QolsysController:
     async def mqtt_listen_task(self, client: aiomqtt.Client) -> None:
         LOGGER.debug("MQTT Panel Client - Listen task started")
         async for message in client.messages:
+            # One message that cannot be handled is skipped: raising here would end
+            # run_forever, and nothing reconnects after that (upstream 1.17.0,
+            # 093600602). The payload can hold a user code, and so can the text of an
+            # exception, so only the topic and the exception type are logged.
+            # A cancellation is not an Exception and still propagates.
             try:
-                data_str = message.payload.decode()
-                data_json = json.loads(data_str)
+                await self._handle_message(message)
             except (json.JSONDecodeError, UnicodeDecodeError):
-                LOGGER.warning("Invalid JSON payload on topic %s: %s", message.topic, message.payload)
-                continue
+                LOGGER.warning("Invalid JSON payload on topic %s", message.topic)
+            except Exception as err:
+                LOGGER.warning(
+                    "MQTT Panel Client - skipped a message on topic %s that could not be handled: %s",
+                    message.topic,
+                    type(err).__name__,
+                )
 
-            # Log all MQTT messages for debug purposes if enabled in settings
-            if self.settings.log_mqtt_messages:
-                LOGGER.debug("MQTT TOPIC: %s\n%s", message.topic, data_str)
+    async def _handle_message(self, message: aiomqtt.Message) -> None:
+        data_str = message.payload.decode()
+        data_json = json.loads(data_str)
 
-            # The response topic carries two kinds of message: replies to commands we
-            # sent (they echo our requestID) and the panel's own broadcasts to every
-            # keypad (no requestID; the daily weather, for one). Route by shape.
-            if message.topic.matches("response_" + self.settings.random_mac):
-                if data_json.get("requestID"):
-                    await self._mqtt_command_queue.handle_response(data_json)
-                else:
-                    self._panel_broadcasts.handle(data_json)
+        # Log all MQTT messages for debug purposes if enabled in settings
+        if self.settings.log_mqtt_messages:
+            LOGGER.debug("MQTT TOPIC: %s\n%s", message.topic, data_str)
 
-            # Panel updates to IQ2MEID database
-            elif message.topic.matches("iq2meid"):
-                self.panel.parse_iq2meid_message(data_json)
+        # The response topic carries two kinds of message: replies to commands we
+        # sent (they echo our requestID) and the panel's own broadcasts to every
+        # keypad (no requestID; the daily weather, for one). Route by shape.
+        if message.topic.matches("response_" + self.settings.random_mac):
+            if data_json.get("requestID"):
+                await self._mqtt_command_queue.handle_response(data_json)
+            else:
+                self._panel_broadcasts.handle(data_json)
 
-            # Panel Z-Wave response
-            elif message.topic.matches("ZWAVE_RESPONSE"):
-                self.panel.parse_zwave_message(data_json)
+        # Panel updates to IQ2MEID database
+        elif message.topic.matches("iq2meid"):
+            self.panel.parse_iq2meid_message(data_json)
+
+        # Panel Z-Wave response
+        elif message.topic.matches("ZWAVE_RESPONSE"):
+            self.panel.parse_zwave_message(data_json)
 
     async def mqtt_initialize_session_task(self) -> None:
         LOGGER.debug("MQTT Panel Client - Initializing session")

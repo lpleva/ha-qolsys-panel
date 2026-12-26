@@ -1,4 +1,5 @@
 import logging
+import sys
 from typing import Any
 
 LOGGER = logging.getLogger(__name__)
@@ -108,14 +109,16 @@ class QolsysSqlError(QolsysError):
 
         super().__init__(f"SQL error on table '{operation.get('table', 'unknown')}'")
 
-        LOGGER.exception(
-            ("SQL operation failed\ntable=%s\nquery=%s\ncolumns=%s\ncontent_values=%s\nselection=%s\nselection_argument=%s"),
+        # Names only: the row, the selection and its arguments are the panel's data, and
+        # the user table holds the PINs. SQLite quotes pieces of a query in its own
+        # message, so the cause is given by type.
+        cause = sys.exc_info()[0]
+        LOGGER.error(
+            "SQL operation failed: %s on table %s (%s); columns received: %s",
+            str(operation.get("query", "")).split(" ", 1)[0],
             operation.get("table", ""),
-            operation.get("query", ""),
-            operation.get("columns", ""),
-            operation.get("content_value", ""),
-            operation.get("selection", ""),
-            operation.get("selection_argument", ""),
+            cause.__name__ if cause else "unknown error",
+            list(operation.get("content_value") or []),
         )
 
 

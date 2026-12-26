@@ -519,11 +519,11 @@ class QolsysPanel:
                 LOGGER.info("Main Panel Disconnect")
 
             case "eventNameDoorBell":
-                LOGGER.debug("Doorbell Event: %s", json.dumps(data))
+                LOGGER.debug("Doorbell Event")
                 self._controller.state.notify(Event(QolsysNotification.PANEL_DOORBELL, self, data))
 
             case "chime":
-                LOGGER.debug("Chime Event: %s", json.dumps(data))
+                LOGGER.debug("Chime Event")
                 self._controller.state.notify(Event(QolsysNotification.PANEL_CHIME, self, data))
 
             case "dbChanged":
@@ -737,7 +737,7 @@ class QolsysPanel:
 
                             case _:
                                 LOGGER.debug("iq2meid updating unknow uri:%s", uri)
-                                LOGGER.debug(data)
+                                LOGGER.debug("iq2meid fields: %s", list(data))
 
                     case "delete":
                         selection = data.get("selection")
@@ -826,7 +826,7 @@ class QolsysPanel:
 
                             case _:
                                 LOGGER.debug("iq2meid deleting unknown uri:%s", uri)
-                                LOGGER.debug(data)
+                                LOGGER.debug("iq2meid fields: %s", list(data))
 
                     case "insert":
                         content_values = data.get("contentValues", {})
@@ -982,14 +982,14 @@ class QolsysPanel:
 
                             case _:
                                 LOGGER.debug("iq2meid inserting unknow uri:%s", uri)
-                                LOGGER.debug(data)
+                                LOGGER.debug("iq2meid fields: %s", list(data))
 
                     case _:
                         LOGGER.debug("iq2meid - Unknow dboperation: %s", dbOperation)
-                        LOGGER.debug(data)
+                        LOGGER.debug("iq2meid fields: %s", list(data))
             case _:
                 LOGGER.debug("iq2meid - Unknow event: %s", eventName)
-                LOGGER.debug(data)
+                LOGGER.debug("iq2meid fields: %s", list(data))
 
     def check_user(self, user_code: str) -> int:
         """Return the id of the user holding this code, or -1.

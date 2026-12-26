@@ -223,8 +223,15 @@ class QolsysZone(QolsysObservable):
             )
             return
 
+        # The finally sends what was applied even if a later field raises: the message
+        # is then skipped by the listener, and the batch must not swallow the change.
         self.start_batch_update()
+        try:
+            self._apply_powerg(data)
+        finally:
+            self.end_batch_update()
 
+    def _apply_powerg(self, data: dict[str, str]) -> None:
         if "longID" in data:
             self._powerg_long_id = data.get("longID", "")
 
@@ -255,16 +262,19 @@ class QolsysZone(QolsysObservable):
         if "extras" in data:
             self.powerg_extras = data.get("extras", "")
 
-        self.end_batch_update()
-
-    def update(self, data: dict[str, str]) -> None:  # noqa: C901, PLR0912, PLR0915
+    def update(self, data: dict[str, str]) -> None:
         zone_id_update = data.get("zoneid", "")
         if zone_id_update != self._zone_id:
             LOGGER.error("Updating Zone%s (%s) with Zone%s (different id)", self._zone_id, self.sensorname, zone_id_update)
             return
 
         self.start_batch_update()
+        try:
+            self._apply_update(data)
+        finally:
+            self.end_batch_update()
 
+    def _apply_update(self, data: dict[str, str]) -> None:  # noqa: C901, PLR0912, PLR0915
         if "sensorname" in data:
             self.sensorname = data.get("sensorname", "")
 
@@ -296,7 +306,11 @@ class QolsysZone(QolsysObservable):
             self._sensorstate = data.get("sensorstate", "")
 
         if "sensortype" in data:
-            self.sensortype = ZoneSensorType(data.get("sensortype", ""))
+            # The known type is kept: is_safety() reads it, so a detector must not lose it.
+            try:
+                self.sensortype = ZoneSensorType(data.get("sensortype", ""))
+            except ValueError:
+                LOGGER.warning("Unknown ZoneSensorType: %s", data.get("sensortype", ""))
 
         if "zone_type" in data:
             self._zone_type = data.get("zone_type", "")
@@ -336,8 +350,6 @@ class QolsysZone(QolsysObservable):
 
         if "allowdisarming" in data:
             self._allowdisarming = data.get("allowdisarming", "")
-
-        self.end_batch_update()
 
     async def delay_zone(self, next_status: ZoneStatus) -> None:
         await asyncio.sleep(self._settings.motion_sensor_delay_sec)

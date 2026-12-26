@@ -77,7 +77,7 @@ class QolsysTable:
             if not self._implemented and data is not None:
                 LOGGER.warning("New Table format: %s", self.uri)
                 LOGGER.warning("Table: %s", self.table)
-                LOGGER.warning(data)
+                LOGGER.warning("Columns: %s", list(data))
                 LOGGER.warning("Please Report")
                 return
 
