@@ -12,6 +12,7 @@ from .enum_qolsys import (
     QolsysNotification,
     SafetyZoneSensorGroup,
     SafetyZoneSensorType,
+    TroubleZoneStatus,
     ZoneSensorGroup,
     ZoneSensorType,
     ZoneStatus,
@@ -280,7 +281,11 @@ class QolsysZone(QolsysObservable):
 
         if "sensorstatus" in data:
             try:
-                self.sensorstatus = ZoneStatus(data.get("sensorstatus", ""))
+                status = ZoneStatus(data.get("sensorstatus", ""))
+                # Unknown never clears a zone that is not ready to arm (fork, 2026-12-26):
+                # a resync rebuilds an unreadable status as Unknown.
+                if status is not ZoneStatus.UNKNOWN or self._sensorstatus not in TroubleZoneStatus:
+                    self.sensorstatus = status
             except ValueError:
                 LOGGER.warning("Unknown ZoneStatus: %s", data.get("sensorstatus", ""))
 
@@ -431,6 +436,11 @@ class QolsysZone(QolsysObservable):
 
     @sensortype.setter
     def sensortype(self, value: ZoneSensorType) -> None:
+        # Fork (2026-12-26): a type that could not be read never replaces a known one.
+        # The stored row keeps the panel's word, so a resync rebuilds the zone as Unknown;
+        # taking that would drop a detector from is_safety() and from the arm guard.
+        if value is ZoneSensorType.UNKNOWN:
+            return
         if self._sensortype != value:
             self._sensortype = value
             self.notify(Event(QolsysNotification.ZONE_UPDATE, self, self.to_dict_event()))

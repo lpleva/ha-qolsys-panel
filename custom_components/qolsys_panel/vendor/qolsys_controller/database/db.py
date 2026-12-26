@@ -409,6 +409,15 @@ class QolsysDB:
         """Whether a sync answer holds at least one row of a table this library reads."""
         return any(uri.get("resultSet") and self.get_table(uri.get("uri", "")) is not None for uri in database or [])
 
+    def has_zones(self, database: Any | None) -> bool:
+        """Whether a sync answer holds at least one zone."""
+        return any(
+            not isinstance(row, dict) or row.get("zoneid") not in (None, "")
+            for uri in database or []
+            if uri.get("uri", "") == self.table_sensor.uri
+            for row in uri.get("resultSet") or []
+        )
+
     def load_db(self, database: Any | None) -> None:
         # Checked before clearing: loading nothing would delete every zone
         if not database:

@@ -460,6 +460,12 @@ class QolsysPanel:
             LOGGER.warning("The panel's database sync came back empty; keeping the stored copy and reconnecting")
             raise QolsysMqttError("The panel's database sync came back empty")
 
+        # The same when only the zones are missing: syncing that would delete every zone while
+        # the connection reads fine, and an open smoke detector would leave the arm guard.
+        if self._controller.state.zones and not self.db.has_zones(database):
+            LOGGER.warning("The panel's database sync has no zones; keeping the stored copy and reconnecting")
+            raise QolsysMqttError("The panel's database sync has no zones")
+
         self.db.load_db(database)
         self._controller.state.sync_partitions_data(self.get_partitions_from_db())
         self._controller.state.sync_zones_data(self.get_zones_from_db())
