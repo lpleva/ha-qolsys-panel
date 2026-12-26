@@ -1843,9 +1843,12 @@
       "date": "2026-12-24",
       "subject": "fix: bump qolsys-controller to 1.17.0",
       "bucket": "implement",
-      "status": "pending",
+      "status": "implemented",
       "reason": "Manifest pin bump to qolsys-controller 1.17.0 (vendored, pin not taken); library 1.16.0 to 1.17.0 read in full and split. Implement: one unexpected panel message must not stop the listener. Reproduced on our vendored copy: a message that is not an object, or a sensor update without contentValues, ends run_forever, nothing reconnects, and controller_state stays CONNECTED, so the alarm and every zone keep showing their last value until a reload. Also taken: TIMER_LONG_EXIT_DELAY reads the exit delay instead of the entry delay (shown in diagnostics), PANEL_SCENES_SETTING returns its value instead of calling itself forever, and the debug list of user ids goes. Not taken: the 0600 file modes (already here, audit H2), the stop() rewrite (nothing in this fork calls stop() since our 79e6172 fix), the MQTT-bridge and CLI fixes (bridge pinned off), debug-line cleanup, and a new debug line with the users file path.",
-      "implemented_in": [],
+      "implemented_in": [
+        "701fc34f183304e8143663e499a782f191e216af",
+        "d5b5eedbdd32f6413c2825a24cfca26cacaa2bab"
+      ],
       "triaged": "2026-12-26",
       "source": "triage"
     },
