@@ -1879,9 +1879,13 @@
       "date": "2026-12-24",
       "subject": "fix: bump qolsys-controller to 1.18.0",
       "bucket": "implement",
-      "status": "pending",
+      "status": "implemented",
       "reason": "Manifest pin bump to qolsys-controller 1.18.0 (vendored, pin not taken); library 1.17.0 to 1.18.0 read in full and split. Implement: (1) the local copy of the panel's tables: an insert for a row that exists updates it instead of being dropped, an empty sync no longer wipes every zone (both reproduced on our copy), rows without an id are all kept, an update with no known column is skipped, selection arguments are passed only when the query has a placeholder, multi-digit partition ids work, and an inserted QUICK_EXIT_STATE is read; (2) when the panel announces it is going offline (primaryDisconnect) the integration goes unavailable and reconnects after at least 10 s; the supervisor must also treat QolsysMqttError as a disconnect, which ours does not (reproduced: it stops for good while still reading CONNECTED); (3) a camera snapshot cut off by a disconnect raises the normal snapshot error. Ask, because it changes the arm and disarm path: a command the panel refuses (responseStatus not success) raises an error instead of passing as done, a command sent while disconnected fails at once instead of after 30 s, and a refused ui_delay no longer stops the disarm that follows it. Not taken: the table and dispatch refactors, removal of the protocol modules, numeric zone and scene sorting (nothing here depends on the order), MQTT-bridge and CLI changes.",
-      "implemented_in": [],
+      "implemented_in": [
+        "2f7b43b9478570833ba41dbeffd87c6db42a28de",
+        "48a784d68fe96e896714680eee464ec9990eadf0",
+        "baf6d324bd42a12aa6881600f762c517870637ca"
+      ],
       "triaged": "2026-12-26",
       "source": "triage"
     },
