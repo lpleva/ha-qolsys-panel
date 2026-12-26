@@ -119,13 +119,17 @@ async def test_a1_a_zone_message_with_an_unknown_type_still_reports_the_zone(
         QolsysNotification.ZONE_UPDATE, lambda *_: seen.append(zone.sensorstatus.value)
     )
     message = sensor_update("1", "Open")
-    message["contentValues"]["sensortype"] = "Brand New Type"
+    message["contentValues"] |= {"sensortype": "Brand New Type", "zone_type": "later"}
+    caplog.clear()
 
     panel.send(message)
     await panel.until(lambda: panel.zone_status("1") == "Open")
 
     assert seen == ["Open"]
     assert zone.sensortype.value == "Door_Window"
+    # A field after the type is applied, and the message counts as read, not skipped
+    assert zone.to_dict()["zone_type"] == "later"
+    assert _warnings(caplog) == ["Unknown ZoneSensorType: Brand New Type"]
 
 
 async def test_a1_a_zone_message_that_fails_halfway_still_notifies(
@@ -151,18 +155,36 @@ async def test_a1_a_zone_message_that_fails_halfway_still_notifies(
     assert panel.controller.controller_state is ControllerState.CONNECTED
 
 
-async def test_a1_cancellation_still_ends_the_listener(panel: FakePanel, monkeypatch) -> None:
-    """A cancel that lands inside a handler is not mistaken for a bad message."""
+async def test_a1_cancellation_still_ends_the_listener(monkeypatch) -> None:
+    """A cancel that lands inside a handler is not mistaken for a bad message.
+
+    The listener runs on its own here: under run_forever, one that swallowed the cancel
+    would hang the test instead of failing it.
+    """
+    fake = FakePanel(monkeypatch)
+    connection = await fake._open()
     entered = asyncio.Event()
 
     async def handler(_response) -> None:
         entered.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(panel.controller.mqtt_command_queue, "handle_response", handler)
-    panel.send({"requestID": "x"}, RESPONSE_TOPIC)
-    await entered.wait()
+    monkeypatch.setattr(fake.controller.mqtt_command_queue, "handle_response", handler)
+    connection.deliver(RESPONSE_TOPIC, b'{"requestID": "x"}')
+    task = asyncio.create_task(fake.controller.mqtt_listen_task(connection))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        task.cancel()
+        await asyncio.wait({task}, timeout=1)
+        assert task.done()
+        assert task.cancelled()
+    finally:
+        # A listener that swallowed the first cancel is now waiting for a message
+        task.cancel()
+        await asyncio.wait({task}, timeout=1)
 
+
+async def test_a2_a_cancelled_run_reads_stopped(panel: FakePanel) -> None:
     assert panel.task is not None
     panel.task.cancel()
     done, _pending = await asyncio.wait({panel.task}, timeout=2)
