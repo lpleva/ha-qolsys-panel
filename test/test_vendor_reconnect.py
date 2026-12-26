@@ -8,6 +8,7 @@ reaching the supervisor is a disconnect, never the end; C2 the panel's
 
 import asyncio
 import logging
+from typing import Any
 
 import aiomqtt
 from fake_panel import CONNECT_COMMANDS, DATABASE, SENSOR_URI, FakePanel, sensor_update
@@ -20,7 +21,7 @@ from custom_components.qolsys_panel.vendor.qolsys_controller.enum_qolsys import 
 from custom_components.qolsys_panel.vendor.qolsys_controller.errors import QolsysMqttError
 
 GOOD = {"fulldbdata": DATABASE}
-EMPTY_SYNCS = [
+EMPTY_SYNCS: list[dict[str, Any]] = [
     {},
     {"fulldbdata": None},
     {"fulldbdata": []},
@@ -47,7 +48,7 @@ async def _reconnected(panel: FakePanel, connections: int) -> None:
 
 @pytest.mark.parametrize("empty", EMPTY_SYNCS)
 async def test_b3_an_empty_sync_keeps_the_zones_and_reconnects(
-    monkeypatch, caplog, empty: dict
+    monkeypatch, caplog, empty: dict[str, Any]
 ) -> None:
     panel = FakePanel(monkeypatch, [GOOD, empty, empty, GOOD])
     await panel.connect()

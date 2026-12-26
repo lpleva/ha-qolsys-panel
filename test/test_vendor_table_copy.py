@@ -8,6 +8,7 @@ read. B3 (the empty sync) is in test_vendor_reconnect.py.
 """
 
 import logging
+from typing import Any
 from unittest.mock import MagicMock
 
 from fake_panel import ALARMED_URI, SENSOR_URI, STATE_URI
@@ -84,7 +85,7 @@ def test_b1_an_update_never_adds_a_row(db: QolsysDB) -> None:
 
 
 @pytest.mark.parametrize("missing", [{}, {"_id": ""}, {"_id": None}])
-def test_b2_rows_without_an_id_are_all_kept(missing: dict) -> None:
+def test_b2_rows_without_an_id_are_all_kept(missing: dict[str, Any]) -> None:
     db = QolsysDB()
     for zone in ("1", "2", "3"):
         db.table_sensor.insert({**missing, "zoneid": zone})
