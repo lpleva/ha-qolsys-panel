@@ -1716,6 +1716,182 @@
       "implemented_in": [],
       "triaged": "2026-12-19",
       "source": "triage"
+    },
+    {
+      "sha": "368ce67eb2ef968454618d07ed603a50b37360ea",
+      "date": "2026-12-19",
+      "subject": "fix: surface automation device command errors in Home Assistant (#205)",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Turns library errors on automation-device commands (light, lock, cover, valve, siren, outlet, climate) into a readable Home Assistant error through a shared _async_command helper. No automation device is paired to this panel, so none of these entities exist here. Revisit if you add one; it would then be an implement.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "bc762eedaf486285c1025b5d14ff2d26d856ebc5",
+      "date": "2026-12-19",
+      "subject": "feat: add entity icons for partition switches, peek-in image and sensors (#206)",
+      "bucket": "implement",
+      "status": "pending",
+      "reason": "Icons only, split. Take the icons for what this fork has: the partition switches Exit Sounds, Entry Delay, Arm Stay Instant and Arm Stay Silent Disarming, the Peek In image, the Last Error sensor and the quick exit binary sensor (icons.json plus a translation_key on the four switches and the image; names and entity ids stay). Not taken: the Force Arm icon and key, since Lukas declined that switch. Cosmetic, not worth a release alone.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "8bd454afd4c4db20a61e6798393fabf280454f20",
+      "date": "2026-12-19",
+      "subject": "feat: Z-Wave notification service binary sensor (#204)",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "New binary sensors (intrusion, door, motion, glass breakage, tamper) for Z-Wave devices that report through Notifications, plus its library pin 1.15.0b1. No Z-Wave device is paired to this panel; revisit if you add one.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "050a68e07b9f78a02f9a18fd81374565d4397a75",
+      "date": "2026-12-19",
+      "subject": "feat: let users choose the local IP used for pairing and connecting (#207)",
+      "bucket": "ask",
+      "status": "waiting_on_lukas",
+      "reason": "Adds a required Home Assistant IP Address field to the automatic pairing form, prefilled with the default adapter's address, for hosts with several networks. It only matters when pairing again, and the default gives today's behavior. Upstream uses the chosen address for pairing only and does not save it. A new setting on the alarm's pairing step that Lukas never asked for, so it is his call.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "1a7eca18584e1a09a7c1673fa2dbb9e593b63515",
+      "date": "2026-12-20",
+      "subject": "fix: bump qolsys-controller to 1.15.0",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Manifest pin bump to qolsys-controller 1.15.0 (vendored, pin not taken). Library 1.14.0 to 1.15.0 read in full from the PyPI sdists: the Z-Wave notification service with its history lookup (no Z-Wave device here; revisit if you add one) and MQTT-bridge command fixes, among them a force_arm option (the bridge is pinned off by audit M8, and Force Arm was declined). Nothing applies to us.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "bf15391bc9f1c3738006df2c3c41551b06a8422e",
+      "date": "2026-12-20",
+      "subject": "1.17.0",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream release commit 1.17.0: version bump in manifest.json and pyproject.toml plus their CHANGELOG entry; every change it lists is triaged as its own commit. This fork versions itself.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "89f4a8a157656a46419d621c426484ab2046ed12",
+      "date": "2026-12-20",
+      "subject": "feat: lock activity event for Z-Wave locks (#208)",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Activity event entity for Z-Wave locks (wrong code, keypad, manual, remote), fed by library 1.16.0's Z-Wave history notification, the only library change from 1.15.0 to 1.16.0. The house's locks are Matter locks run by Home Assistant and no Z-Wave device is paired to the panel; revisit if one is.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "9dad03490fbff615700e41ebfc339a02c0acec2d",
+      "date": "2026-12-20",
+      "subject": "ci: cap habluetooth<10 and fix lock activity unique_id test",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream's CI settings (a habluetooth<10 cap in their workflow) and a one-line fix to the test of the lock activity entity, which this fork does not take.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "422d7ccdf2228ca60dde4cb42325b90fee622456",
+      "date": "2026-12-21",
+      "subject": "1.18.0",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream release commit 1.18.0: version bump in manifest.json and pyproject.toml plus their CHANGELOG entry; every change it lists is triaged as its own commit. This fork versions itself.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "874130418885ada4ab8a274c94d4d773cd62364d",
+      "date": "2026-12-21",
+      "subject": "feat(i18n): add Turkish translation (#209)",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Turkish translation file. Nobody in the house uses it, and it translates upstream's strings, including entities and options this fork does not have, while missing the fork's own messages.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "8c0064a63034d32eaa291a780fa91992f9cd6ea9",
+      "date": "2026-12-21",
+      "subject": "1.19.0",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream release commit 1.19.0: version bump in manifest.json and pyproject.toml plus their CHANGELOG entry; every change it lists is triaged as its own commit. This fork versions itself.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "093600602b3e11af523c82ad4669076c6b5dfca0",
+      "date": "2026-12-24",
+      "subject": "fix: bump qolsys-controller to 1.17.0",
+      "bucket": "implement",
+      "status": "pending",
+      "reason": "Manifest pin bump to qolsys-controller 1.17.0 (vendored, pin not taken); library 1.16.0 to 1.17.0 read in full and split. Implement: one unexpected panel message must not stop the listener. Reproduced on our vendored copy: a message that is not an object, or a sensor update without contentValues, ends run_forever, nothing reconnects, and controller_state stays CONNECTED, so the alarm and every zone keep showing their last value until a reload. Also taken: TIMER_LONG_EXIT_DELAY reads the exit delay instead of the entry delay (shown in diagnostics), PANEL_SCENES_SETTING returns its value instead of calling itself forever, and the debug list of user ids goes. Not taken: the 0600 file modes (already here, audit H2), the stop() rewrite (nothing in this fork calls stop() since our 79e6172 fix), the MQTT-bridge and CLI fixes (bridge pinned off), debug-line cleanup, and a new debug line with the users file path.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "1c6397454a462088b4c9bdbb79be0cbf48fea988",
+      "date": "2026-12-24",
+      "subject": "1.19.1",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream release commit 1.19.1: version bump in manifest.json and pyproject.toml plus their CHANGELOG entry; every change it lists is triaged as its own commit. This fork versions itself.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "eb71acfec5fe3ff2e681cc5301d1cfd118fd1af6",
+      "date": "2026-12-24",
+      "subject": "fix: use StatusService, protocol_status was removed in qolsys-controller 1.18 (#210)",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Import change needed only because library 1.18.0 deleted protocol_status. Our vendored copy still has that module, so nothing is broken and the behavior is the same.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "521b46b3e7f4bc2f618744c972002f062664ee8c",
+      "date": "2026-12-24",
+      "subject": "fix: bump qolsys-controller to 1.18.0",
+      "bucket": "implement",
+      "status": "pending",
+      "reason": "Manifest pin bump to qolsys-controller 1.18.0 (vendored, pin not taken); library 1.17.0 to 1.18.0 read in full and split. Implement: (1) the local copy of the panel's tables: an insert for a row that exists updates it instead of being dropped, an empty sync no longer wipes every zone (both reproduced on our copy), rows without an id are all kept, an update with no known column is skipped, selection arguments are passed only when the query has a placeholder, multi-digit partition ids work, and an inserted QUICK_EXIT_STATE is read; (2) when the panel announces it is going offline (primaryDisconnect) the integration goes unavailable and reconnects after at least 10 s; the supervisor must also treat QolsysMqttError as a disconnect, which ours does not (reproduced: it stops for good while still reading CONNECTED); (3) a camera snapshot cut off by a disconnect raises the normal snapshot error. Ask, because it changes the arm and disarm path: a command the panel refuses (responseStatus not success) raises an error instead of passing as done, a command sent while disconnected fails at once instead of after 30 s, and a refused ui_delay no longer stops the disarm that follows it. Not taken: the table and dispatch refactors, removal of the protocol modules, numeric zone and scene sorting (nothing here depends on the order), MQTT-bridge and CLI changes.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
+    },
+    {
+      "sha": "9971f078bcd50fbafa69da50039c31a822427740",
+      "date": "2026-12-24",
+      "subject": "1.19.2",
+      "bucket": "decline",
+      "status": "declined",
+      "reason": "Upstream release commit 1.19.2: version bump in manifest.json and pyproject.toml plus their CHANGELOG entry; every change it lists is triaged as its own commit. This fork versions itself.",
+      "implemented_in": [],
+      "triaged": "2026-12-26",
+      "source": "triage"
     }
   ]
 }
