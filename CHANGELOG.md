@@ -16,13 +16,28 @@
 - **The local copy of the panel's tables follows the panel, and an empty sync
   no longer deletes every zone (upstream 521b46b, qolsys-controller 1.18.0).**
   An insert for a row that exists updates the columns received instead of being
-  dropped; rows without an id are all kept; an update with nothing known in it
+  dropped; rows without an id are kept; an update with nothing known in it
   is skipped; an update whose query has no "?" is applied even when arguments
   come with it; the alarms of a partition numbered 10 or higher are read; an
   inserted quick exit state is read. When the panel answers the sync with
   nothing (or with something that cannot be read), the stored zones stay, the
   entities are unavailable and the usual reconnect tries again. Tests:
   `test/test_vendor_table_copy.py`, `test/test_vendor_reconnect.py`.
+- **An open smoke detector always refuses an arm.** A detector whose type or
+  status the library could not read turned Unknown at the next resync, and a
+  sync that had other tables but no zones deleted every zone: either way an arm
+  went out over the open detector. Unknown no longer replaces a known type or a
+  status that is not ready to arm, and a sync without zones counts as empty (so
+  after really removing the last zone, reload the integration). The arm and
+  disarm code is unchanged. Tests: `test/test_vendor_open_smoke_arm.py`.
+- **The table copy, tightened.** The newest insert for a zone wins even without
+  the row's id, and a cleared alarm stays cleared after a resync; a sync that
+  cannot be read leaves the stored tables as they were; at most 500 rows without
+  an id are kept per table, and the forecast still keeps one. A failed insert
+  logs the column names. Tests: `test/test_vendor_table_copy.py`.
+- **A malformed users.conf entry is logged by its number only.** The whole entry,
+  a cleartext code included, went to the log. Test:
+  `test/test_vendor_user_codes.py`.
 - **A failed publish reconnects instead of ending the integration (upstream
   521b46b).** The library's own MQTT error now counts as a lost connection, with
   the same backoff as before. The panel's "primaryDisconnect" message logs one

@@ -577,7 +577,8 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   it applied, and an unknown sensor type in an update keeps the known one
   (`is_safety()` reads it); `errors.py::QolsysSqlError`, `table.py::insert` and
   the catch-all debug lines in `panel.py` log names, never values (the `user`
-  table has a `userPin` column). Tests: `test/test_vendor_bad_messages.py`,
+  table has a `userPin` column); a malformed `users.conf` entry is logged by its
+  number (it can hold a cleartext code). Tests: `test/test_vendor_bad_messages.py`,
   `test/test_vendor_panel_settings.py`. **Not taken:** the 0600 file modes
   (already here, audit H2), the `stop()` rewrite (nothing calls `stop()`), the
   MQTT-bridge and CLI fixes (the bridge is pinned off, audit M8), the debug-line
@@ -594,10 +595,20 @@ The first pairing against a real IQ Panel failed the post-pairing TLS connection
   the connection (`QolsysDB.has_rows()`, `QolsysPanel.load_database`), where
   upstream keeps the copy and shows it as current, and a sync that cannot be
   read does the same instead of ending `run_forever`; "primaryDisconnect" only
-  logs a WARNING, where upstream reconnects after at least 10 s. Residual: live
-  rows without an id (history) add up in memory until the next reconnect
-  clears the tables. Tests: `test/test_vendor_table_copy.py`,
-  `test/test_vendor_reconnect.py`, `test/test_vendor_camera.py`. **Not taken:**
+  logs a WARNING, where upstream reconnects after at least 10 s. **Ours, on
+  top (review, 2026-12-26):** a sync with no zones while zones are stored counts
+  as empty (`QolsysDB.has_zones()`; the cost: a panel whose last zone was really
+  removed keeps reconnecting until a reload); `load_db` puts the old tables back
+  when the answer cannot be read; `zone.py` never lets Unknown replace a known
+  sensor type, or a status that is not ready to arm, since a resync rebuilds an
+  unreadable word as Unknown and the L1 guard would lose the detector; a live
+  insert updates the row about the same zone, PowerG device, partition, setting or
+  state (`_natural_key`), whatever its id, since the reads take the oldest row;
+  rows without an id are bounded to the newest 500 per table, and the weather
+  table keeps only the first, as before. Residual: a sensor row SQLite cannot
+  store (a nested value) is dropped with an ERROR, as before, so that zone goes.
+  Tests: `test/test_vendor_table_copy.py`, `test/test_vendor_reconnect.py`,
+  `test/test_vendor_open_smoke_arm.py`, `test/test_vendor_camera.py`. **Not taken:**
   the error for a command the panel refuses, the immediate failure of a command
   sent while disconnected and the ignored `ui_delay` refusal (they change the arm
   and disarm path: Lukas's call); the table and dispatch refactors, the removal
