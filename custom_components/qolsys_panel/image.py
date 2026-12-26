@@ -67,6 +67,7 @@ class PeekInPicture(QolsysPanelEntity, ImageEntity):
     """The most recent Peek-In photo."""
 
     _attr_name = "Peek In Picture"
+    _attr_translation_key = "peek_in_picture"  # icon only (icons.json)
 
     def __init__(
         self, hass: HomeAssistant, QolsysPanel: qolsys_controller, unique_id: str
